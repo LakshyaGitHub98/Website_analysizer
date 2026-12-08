@@ -1,0 +1,151 @@
+"""Single-page, read-only website analysis."""
+import http.client
+import ipaddress
+import socket
+import ssl
+import time
+from html.parser import HTMLParser
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+
+LIMIT = 2 * 1024 * 1024
+AGENT = "WebsiteAnalyzer/1.0"
+
+
+def target(value):
+    if not isinstance(value, str) or len(value) > 2048 or not value.strip():
+        raise ValueError("Enter a public page URL.")
+    value = value.strip()
+    if any(ord(c) < 32 for c in value) or "\\" in value:
+        raise ValueError("Invalid URL characters.")
+    parts = urlsplit(value if "://" in value else "https://" + value)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None or parts.password is not None:
+        raise ValueError("Use a public HTTP or HTTPS URL without credentials.")
+    host = parts.hostname.encode("idna").decode()
+    if parts.port not in (None, 80 if parts.scheme == "http" else 443):
+        raise ValueError("Only standard web ports are supported.")
+    authority = f"[{host}]" if ":" in host else host
+    return urlunsplit((parts.scheme, authority, quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~"), quote(parts.query, safe="=&/%?:@!$'()*+,;~-._"), ""))
+
+
+def public_address(host, port):
+    answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    ips = [ipaddress.ip_address(a[4][0]) for a in answers]
+    if not ips or any(not ip.is_global or ip.is_multicast or getattr(ip, "ipv4_mapped", None)
+                      or (ip.version == 6 and ip not in ipaddress.ip_network("2000::/3"))
+                      or (ip.version == 6 and (ip.sixtofour or ip.teredo)) for ip in ips):
+        raise ValueError("This destination is outside the public web.")
+    return str(ips[0])
+
+
+def fetch(url):
+    started = time.monotonic()
+    deadline = started + 25
+    for _ in range(5):
+        url = target(url)
+        u = urlsplit(url)
+        secure = u.scheme == "https"
+        port = 443 if secure else 80
+        address = public_address(u.hostname, port)
+        conn = http.client.HTTPConnection(u.hostname, port)
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("The page took too long to respond.")
+            conn.sock = socket.create_connection((address, port), timeout=min(8, remaining))
+            if secure:
+                conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=u.hostname)
+            conn.request("GET", urlunsplit(("", "", u.path, u.query, "")), headers={"User-Agent": AGENT, "Accept": "text/html,application/xhtml+xml", "Accept-Encoding": "identity"})
+            response = conn.getresponse()
+            elapsed = round((time.monotonic() - started) * 1000)
+            if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
+                url = urljoin(url, response.getheader("Location"))
+                continue
+            if not 200 <= response.status < 300:
+                raise ValueError(f"The website returned HTTP {response.status}.")
+            if response.headers.get_content_type() not in ("text/html", "application/xhtml+xml"):
+                raise ValueError("This URL does not serve an HTML page.")
+            if response.getheader("Content-Encoding", "identity").lower() != "identity":
+                raise ValueError("The server requires a compressed response.")
+            body = bytearray()
+            while time.monotonic() < deadline:
+                chunk = response.read1(65536)
+                if not chunk:
+                    charset = response.headers.get_content_charset() or "utf-8"
+                    try:
+                        html = body.decode(charset, errors="replace")
+                    except LookupError:
+                        html = body.decode("utf-8", errors="replace")
+                    return url, response.headers, html, elapsed, len(body)
+                body.extend(chunk)
+                if len(body) > LIMIT:
+                    raise ValueError("This HTML page exceeds the 2 MiB audit limit.")
+            raise ValueError("The page exceeded the audit time limit.")
+        finally:
+            conn.close()
+    raise ValueError("The website redirected too many times.")
+
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = {}
+        self.title = ""
+        self.in_title = False
+        self.in_svg = 0
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.setdefault(tag, []).append({k: v or "" for k, v in attrs})
+        if tag == "svg":
+            self.in_svg += 1
+        if tag == "title" and not self.in_svg:
+            self.in_title = True
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+        if tag == "svg":
+            self.in_svg = max(0, self.in_svg - 1)
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data
+
+
+def analyze(url, headers, html, latency, size):
+    page = Page()
+    page.feed(html)
+    tags = page.tags
+    meta = {a.get("name", "").lower(): a.get("content", "").strip() for a in tags.get("meta", [])}
+    checks = []
+
+    def check(key, group, name, good, evidence, fix, priority="Medium"):
+        checks.append(dict(id=key, group=group, name=name, passed=bool(good), evidence=evidence, fix=fix, priority=priority))
+
+    title = page.title.strip()
+    check("title", "SEO", "Page title", title, title[:180] or "No title text found.", "Write a unique title describing this page.", "High")
+    check("description", "SEO", "Meta description", meta.get("description"), meta.get("description", "")[:180] or "No description found.", "Add a concise description of this page.")
+    headings = len(tags.get("h1", []))
+    check("heading", "SEO", "Primary heading", headings == 1, f"{headings} H1 elements.", "Use one descriptive primary heading.")
+    canonical = any("canonical" in a.get("rel", "").lower().split() and a.get("href") for a in tags.get("link", []))
+    check("canonical", "SEO", "Canonical URL", canonical, "Canonical link present." if canonical else "No canonical link found.", "Specify the preferred URL for this content.")
+    imgs = tags.get("img", [])
+    missing = sum("alt" not in a for a in imgs)
+    if imgs:
+        check("alt", "Accessibility", "Image alternatives", not missing, f"{missing} of {len(imgs)} images lack an alt attribute.", "Describe informative images and use empty alt text for decorative images.", "High")
+    lang = next((a.get("lang", "").strip() for a in tags.get("html", [])), "")
+    check("lang", "Accessibility", "Document language", lang, lang[:80] or "No document language declared.", "Set the HTML lang attribute to the page language.")
+    check("viewport", "Accessibility", "Mobile viewport", "width=device-width" in meta.get("viewport", "").lower().replace(" ", ""), meta.get("viewport", "")[:140] or "No viewport declaration.", "Set viewport width to device-width and allow zoom.")
+    check("weight", "Performance", "HTML transfer size", size <= 150000, f"{size:,} bytes of uncompressed HTML.", "Reduce duplicated inline markup and defer secondary content.")
+    check("response", "Performance", "Response headers within one second", latency <= 1000, f"{latency:,} ms from analyzer to response headers, including redirects.", "Inspect redirect chains, caching and server processing time.")
+    secure = url.startswith("https://")
+    check("https", "Security", "HTTPS connection", secure, "TLS certificate verified." if secure else "Page served over HTTP.", "Serve the page over HTTPS.", "High")
+    check("csp", "Security", "Content Security Policy header", headers.get("Content-Security-Policy"), "Header present." if headers.get("Content-Security-Policy") else "Header absent.", "Review resource requirements and deploy an appropriate CSP.")
+    check("nosniff", "Security", "Content-type protection", headers.get("X-Content-Type-Options", "").lower() == "nosniff", headers.get("X-Content-Type-Options", "Header absent.")[:100], "Send X-Content-Type-Options with the value nosniff.")
+    signals = []
+    if meta.get("generator"):
+        signals.append(("Generator", meta["generator"][:100]))
+    scripts = [s.get("src", "") for s in tags.get("script", [])]
+    for marker, label in [("/_next/static/", "Next.js"), ("/wp-content/", "WordPress"), ("/_nuxt/", "Nuxt")]:
+        if any(marker in src for src in scripts):
+            signals.append((label, f"Script URL contains {marker}"))
+    return dict(url=url, title=title[:180], checks=checks, signals=signals, latency=latency, bytes=size, version="1.0")
