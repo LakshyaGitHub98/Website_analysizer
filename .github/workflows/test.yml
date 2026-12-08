@@ -6,8 +6,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
@@ -20,4 +20,9 @@ jobs:
       - run: docker build -t sitefolio:test .
       - run: |
           docker run -d --name sitefolio -p 127.0.0.1:8000:8000 sitefolio:test
-          curl --fail --retry 12 --retry-connrefused http://127.0.0.1:8000/healthz
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8000/healthz; then exit 0; fi
+            sleep 2
+          done
+          docker logs sitefolio
+          exit 1
