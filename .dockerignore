@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!analyzer.py
+!providers.py
+!server.py
+!workspace.py
+!production.py
+!web/
+!web/**

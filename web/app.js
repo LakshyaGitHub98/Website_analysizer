@@ -61,7 +61,30 @@ function report(data, row) {
   }
   el("signals").textContent = data.signals.map(([name, evidence]) => name + " · " + evidence).join(" | ") || "No supported technology markers detected.";
   el("comparison").textContent = "";
-  if (row) {
+  el("coverage").replaceChildren();
+  if (data.actions?.length) {
+    el("coverage").append(node("h3","Recommended fixes"));
+    const list=node("ol","");
+    data.actions.forEach(a => list.append(node("li",a.text)));
+    el("coverage").append(list);
+  }
+  if (data.pages) {
+    el("coverage").append(node("h3", data.partial ? "Project coverage · partial results" : "Project coverage"));
+    for (const page of data.pages) {
+      const panel=node("details","");
+      panel.append(node("summary", page.url));
+      if (page.error) panel.append(node("p",page.error));
+      else for (const c of page.checks) panel.append(node("p",(c.passed ? "Passed" : c.priority)+" · "+c.name+" — "+c.evidence+(c.passed ? "" : " "+c.fix)));
+      el("coverage").append(panel);
+    }
+    if (data.modules?.lab) {
+      el("coverage").append(node("h3","Mobile Lighthouse · "+data.modules.lab));
+      for (const [name,value] of Object.entries({...data.labScores,...data.lab})) el("coverage").append(node("p",name+" · "+value));
+    }
+    if (data.modules?.ai) el("coverage").append(node("p","AI prioritization · "+data.modules.ai));
+    if (data.regressions) el("comparison").textContent="Since the previous primary-page audit · Newly failing: "+(data.regressions.join(", ") || "none")+" · Resolved: "+(data.resolved.join(", ") || "none");
+  }
+  if (row && !row.project) {
     const previous = historyRows.find(r => r.created < row.created && r.finalUrl === data.url && r.version === data.version && r.outcomes);
     if (previous) {
       const resolved = data.checks.filter(c => c.passed && previous.outcomes[c.id] === false);
@@ -69,7 +92,7 @@ function report(data, row) {
       el("comparison").textContent = "Since the previous audit · " + resolved.length + " resolved · " + regressions.length + " newly failing";
     }
   }
-  el("rerun").hidden = !row;
+  el("rerun").hidden = !row || !!row.project;
   el("filter").value = "Needs attention";
   renderFindings();
   el("reportTitle").focus();
@@ -80,7 +103,7 @@ async function openRun(row) {
   el("status").textContent = "Loading audit…";
   try {
     while (session === generation) {
-      const res = await fetch("/api/audits/" + row.id, {headers:{Authorization:"Bearer " + row.token}});
+      const res = await fetch("/api/audits/" + row.id, {headers:row.token ? {Authorization:"Bearer " + row.token} : {}});
       const data = await res.json();
       if (session !== generation) return;
       if (!res.ok || data.state === "failed") throw Error(data.error || data.result?.error || "Audit failed.");
@@ -88,7 +111,8 @@ async function openRun(row) {
         row.finalUrl = data.result.url;
         row.version = data.result.version;
         row.outcomes = Object.fromEntries(data.result.checks.map(c => [c.id, c.passed]));
-        save();
+        if (!row.project) save();
+        row.created=data.created*1000;
         el("status").textContent = "Audit complete.";
         report(data.result, row);
         return;
@@ -136,3 +160,5 @@ el("sample").onclick = () => {
   ]}, null);
 };
 renderHistory();
+const projectReport=new URLSearchParams(location.search).get("report");
+if (projectReport && /^[a-f0-9]{32}$/.test(projectReport)) openRun({id:projectReport,project:true});

@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && useradd --system --uid 10001 sitefolio && mkdir /data && chown sitefolio /data
+COPY analyzer.py providers.py server.py workspace.py production.py ./
+COPY web ./web
+USER sitefolio
+ENV HOST=0.0.0.0 PORT=8000 AUDIT_DB=/data/reports.sqlite3 PYTHONUNBUFFERED=1
+EXPOSE 8000
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s CMD python -c "from urllib.request import urlopen; urlopen('http://localhost:8000/healthz',timeout=4)"
+CMD ["python","production.py"]

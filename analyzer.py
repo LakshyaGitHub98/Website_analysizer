@@ -37,12 +37,16 @@ def public_address(host, port):
     return str(ips[0])
 
 
-def fetch(url):
+def fetch(url, *, origin=None, plain=False, allowed=None):
     started = time.monotonic()
     deadline = started + 25
     for _ in range(5):
         url = target(url)
         u = urlsplit(url)
+        if origin and f"{u.scheme}://{u.netloc}" != origin:
+            raise ValueError("The page redirected outside the verified origin.")
+        if allowed and not allowed(AGENT,url):
+            raise ValueError("Disallowed by robots.txt.")
         secure = u.scheme == "https"
         port = 443 if secure else 80
         address = public_address(u.hostname, port)
@@ -54,15 +58,17 @@ def fetch(url):
             conn.sock = socket.create_connection((address, port), timeout=min(8, remaining))
             if secure:
                 conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=u.hostname)
-            conn.request("GET", urlunsplit(("", "", u.path, u.query, "")), headers={"User-Agent": AGENT, "Accept": "text/html,application/xhtml+xml", "Accept-Encoding": "identity"})
+            conn.request("GET", urlunsplit(("", "", u.path, u.query, "")), headers={"User-Agent": AGENT, "Accept": "text/plain" if plain else "text/html,application/xhtml+xml", "Accept-Encoding": "identity"})
             response = conn.getresponse()
             elapsed = round((time.monotonic() - started) * 1000)
             if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
                 url = urljoin(url, response.getheader("Location"))
                 continue
+            if plain and response.status in (404, 410):
+                return url, response.headers, "", elapsed, 0
             if not 200 <= response.status < 300:
                 raise ValueError(f"The website returned HTTP {response.status}.")
-            if response.headers.get_content_type() not in ("text/html", "application/xhtml+xml"):
+            if not plain and response.headers.get_content_type() not in ("text/html", "application/xhtml+xml"):
                 raise ValueError("This URL does not serve an HTML page.")
             if response.getheader("Content-Encoding", "identity").lower() != "identity":
                 raise ValueError("The server requires a compressed response.")
@@ -92,15 +98,25 @@ class Page(HTMLParser):
         self.title = ""
         self.in_title = False
         self.in_svg = 0
+        self.in_head = False
+        self.head_meta = []
 
     def handle_starttag(self, tag, attrs):
         self.tags.setdefault(tag, []).append({k: v or "" for k, v in attrs})
+        if tag == "head":
+            self.in_head = True
+        if tag == "body":
+            self.in_head = False
+        if tag == "meta" and self.in_head:
+            self.head_meta.append(dict(attrs))
         if tag == "svg":
             self.in_svg += 1
         if tag == "title" and not self.in_svg:
             self.in_title = True
 
     def handle_endtag(self, tag):
+        if tag == "head":
+            self.in_head = False
         if tag == "title":
             self.in_title = False
         if tag == "svg":

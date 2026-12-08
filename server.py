@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from analyzer import analyze, fetch, target
+import providers
+import workspace
 
 ROOT = Path(__file__).resolve().parent
 DB = os.environ.get("AUDIT_DB", str(ROOT / "reports.sqlite3"))
@@ -19,30 +21,121 @@ POOL = ThreadPoolExecutor(3)
 SLOTS = threading.BoundedSemaphore(12)
 TTL = 7 * 86400
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+ASSETS.update({"/workspace":("workspace.html","text/html"), "/workspace.js":("workspace.js","text/javascript")})
+ASSETS["/workspace.css"]=("workspace.css","text/css")
 
 
 def database():
-    return sqlite3.connect(DB, timeout=10)
+    connection = sqlite3.connect(DB, timeout=10)
+    connection.row_factory = sqlite3.Row
+    return connection
 
 
 def init():
     with database() as db:
         db.execute("CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY, token TEXT, client TEXT, created INTEGER, state TEXT, payload TEXT)")
-        db.execute("DELETE FROM audits WHERE created < ?", (time.time() - TTL,))
+        workspace.schema(db)
+        prune(db)
         db.execute("UPDATE audits SET state='failed',payload=? WHERE state IN ('queued','fetching','analyzing')", (json.dumps({"error": "The service restarted. Run this audit again."}),))
 
 
 def update(key, state, payload=None):
     with database() as db:
         db.execute("UPDATE audits SET state=?,payload=? WHERE id=?", (state, json.dumps(payload), key))
+        watch=db.execute("SELECT w.project FROM watches w JOIN project_runs r ON r.project=w.project WHERE r.audit=?",(key,)).fetchone()
+        if watch and state in ("complete","failed"):
+            message=None
+            if state=="failed":
+                message="Audit failed · "+payload["error"]
+            elif payload.get("partial"):
+                message="Some pages or integrations returned partial results."
+            else:
+                prev=db.execute("SELECT a.payload FROM audits a JOIN project_runs r ON r.audit=a.id WHERE r.project=? AND r.audit!=? AND a.state='complete' ORDER BY r.rowid DESC LIMIT 1",(watch[0],key)).fetchone()
+                if prev:
+                    old=json.loads(prev[0])
+                    if old["url"]==payload["url"] and old["version"]==payload["version"]:
+                        passed={c["id"] for c in old["checks"] if c["passed"]}
+                        changed=[c["name"] for c in payload["checks"] if not c["passed"] and c["id"] in passed]
+                        if changed:
+                            message="Newly failing · "+", ".join(changed)
+            if message:
+                db.execute("INSERT OR REPLACE INTO alerts VALUES(?,?,?)",(watch[0],key,message))
 
 
-def work(key, url):
+def prune(db):
+    db.execute("DELETE FROM audits WHERE created < ? AND (created < ? OR id NOT IN (SELECT audit FROM project_runs))",(time.time()-TTL,time.time()-90*86400))
+    db.execute("DELETE FROM project_runs WHERE audit NOT IN (SELECT id FROM audits)")
+    db.execute("DELETE FROM alerts WHERE audit NOT IN (SELECT id FROM audits)")
+    db.execute("DELETE FROM watches WHERE project NOT IN (SELECT id FROM projects)")
+
+
+def enqueue_project(db, project, scheduled=False):
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    project = workspace.find_project(db,project["owner"],project["id"],owner=True)
+    now = int(time.time())
+    if not project["verified"] or scheduled and (not project["cadence"] or project["due"]>now):
+        raise workspace.Problem(409,"Verify the site or check the schedule.")
+    if not project["pro"]:
+        eligible = db.execute("SELECT id FROM projects WHERE owner=? ORDER BY rowid LIMIT 3",(project["owner"],)).fetchall()
+        if project["id"] not in {p[0] for p in eligible}:
+            raise workspace.Problem(429,"The free plan monitors the first three projects. Remove an earlier project or upgrade.")
+    active=db.execute("SELECT a.id FROM project_runs r JOIN audits a ON a.id=r.audit WHERE r.project=? AND a.state IN ('queued','fetching','analyzing')",(project["id"],)).fetchone()
+    if active:
+        return {"id":active[0]}
+    count=db.execute("SELECT count(*) FROM project_runs WHERE project=? AND created>?",(project["id"],now-86400)).fetchone()[0]
+    if count >= (100 if project["pro"] else 10) or not SLOTS.acquire(blocking=False):
+        raise workspace.Problem(429,"Project quota reached or workers busy.")
+    key=secrets.token_hex(16)
+    try:
+        db.execute("INSERT INTO audits VALUES(?,?,?,?,?,?)",(key,"project",project["owner"],now,"queued","null"))
+        db.execute("INSERT INTO project_runs VALUES(?,?,?)",(key,project["id"],now))
+        if scheduled:
+            db.execute("UPDATE projects SET due=? WHERE id=?",(now+project["cadence"],project["id"]))
+        db.commit()
+        options=dict(project)
+        if not project["pro"]:
+            options["paths"]=json.dumps(json.loads(options["paths"])[:2])
+        POOL.submit(work,key,project["url"],options)
+    except Exception:
+        SLOTS.release()
+        raise
+    return {"id":key}
+
+
+def tick():
+    with database() as db:
+        prune(db)
+        db.commit()
+        projects=db.execute("SELECT * FROM projects WHERE verified=1 AND cadence>0 AND due<=? ORDER BY due",(time.time(),)).fetchall()
+        for project in projects:
+            try:
+                enqueue_project(db,project,scheduled=True)
+                db.commit()
+            except workspace.Problem:
+                db.rollback()
+
+
+def scheduler():
+    while True:
+        try:
+            tick()
+        except sqlite3.Error:
+            print("Scheduler database unavailable; retrying in one minute.", flush=True)
+        time.sleep(60)
+
+
+def work(key, url, project=None):
     try:
         update(key, "fetching")
-        data = fetch(url)
-        update(key, "analyzing")
-        update(key, "complete", analyze(*data))
+        if project:
+            update(key,"analyzing")
+            result=workspace.project_report(project)
+        else:
+            data = fetch(url)
+            update(key, "analyzing")
+            result=providers.enrich(analyze(*data))
+        update(key, "complete", result)
     except ValueError as exc:
         update(key, "failed", {"error": str(exc)[:200]})
     except Exception:
@@ -63,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status, data, media="application/json"):
         raw = json.dumps(data).encode() if media == "application/json" else data
         self.send_response(status)
+        if getattr(self,"session_cookie",None):
+            self.send_header("Set-Cookie",self.session_cookie)
         self.send_header("Content-Type", media + "; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
@@ -74,18 +169,46 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path=="/healthz":
+            with database() as db:
+                db.execute("SELECT 1 FROM audits LIMIT 1")
+            return self.reply(200,{"ok":True})
+        if path.startswith("/api/workspace/"):
+            return self.workspace_request(path)
         if path in ASSETS:
             name, media = ASSETS[path]
             return self.reply(200, (ROOT / "web" / name).read_bytes(), media)
         if path.startswith("/api/audits/"):
             with database() as db:
-                row = db.execute("SELECT token,created,state,payload FROM audits WHERE id=?", (path.split("/")[-1],)).fetchone()
+                key=path.split("/")[-1]
+                row = db.execute("SELECT token,created,state,payload FROM audits WHERE id=?", (key,)).fetchone()
+                if row and row["token"]=="project":
+                    user,_=workspace.account(db,self)
+                    relation=db.execute("SELECT project FROM project_runs WHERE audit=?",(key,)).fetchone()
+                    try:
+                        if user and relation and row["created"]>time.time()-90*86400:
+                            workspace.find_project(db,user["id"],relation[0])
+                            result=json.loads(row["payload"])
+                            if result and row["state"]=="complete":
+                                previous=db.execute("SELECT a.payload FROM audits a JOIN project_runs r ON r.audit=a.id WHERE r.project=? AND a.state='complete' AND r.rowid<(SELECT rowid FROM project_runs WHERE audit=?) ORDER BY r.rowid DESC LIMIT 1",(relation[0],key)).fetchone()
+                                if previous:
+                                    prior=json.loads(previous[0])
+                                    if prior["url"]==result["url"] and prior["version"]==result["version"]:
+                                        before={c["id"]:c["passed"] for c in prior["checks"]}
+                                        result["regressions"]=[c["name"] for c in result["checks"] if not c["passed"] and before.get(c["id"]) is True]
+                                        result["resolved"]=[c["name"] for c in result["checks"] if c["passed"] and before.get(c["id"]) is False]
+                            return self.reply(200,dict(created=row["created"],state=row["state"],result=result))
+                    except workspace.Problem:
+                        pass
+                    return self.reply(404,{"error":"Report unavailable."})
             auth = self.headers.get("Authorization", "").removeprefix("Bearer ")
             if row and secrets.compare_digest(digest(auth), row[0]) and row[1] > time.time() - TTL:
                 return self.reply(200, dict(created=row[1], state=row[2], result=json.loads(row[3])))
         self.reply(404, {"error": "Report or page unavailable."})
 
     def do_POST(self):
+        if self.path.startswith("/api/workspace/") or self.path=="/api/stripe/webhook":
+            return self.workspace_request(self.path)
         if self.path != "/api/audits":
             return self.reply(404, {"error": "Unknown endpoint."})
         try:
@@ -104,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with database() as db:
                 db.execute("BEGIN IMMEDIATE")
-                db.execute("DELETE FROM audits WHERE created < ?", (now - TTL,))
+                prune(db)
                 count = db.execute("SELECT count(*) FROM audits WHERE client=? AND created>?", (client, now - 3600)).fetchone()[0]
                 if count >= 15:
                     SLOTS.release()
@@ -116,9 +239,36 @@ class Handler(BaseHTTPRequestHandler):
             raise
         self.reply(202, dict(id=key, token=token))
 
+    def workspace_request(self,path):
+        try:
+            with database() as db:
+                if path=="/api/stripe/webhook":
+                    length=int(self.headers.get("Content-Length",0))
+                    if not 0<length<=262144:
+                        raise ValueError("Invalid webhook length.")
+                    result=workspace.webhook(db,self.rfile.read(length),self.headers.get("Stripe-Signature",""))
+                else:
+                    body={}
+                    if self.command=="POST":
+                        length=int(self.headers.get("Content-Length",0))
+                        if not 0<length<=8192 or self.headers.get_content_type()!="application/json":
+                            raise ValueError("A small JSON object is required.")
+                        body=json.loads(self.rfile.read(length))
+                        if not isinstance(body,dict):
+                            raise ValueError("Invalid request.")
+                    result=workspace.route(db,self,path,body,enqueue_project)
+            self.reply(200,result)
+        except workspace.Problem as exc:
+            self.reply(exc.status,{"error":exc.message})
+        except (ValueError,UnicodeError):
+            self.reply(422,{"error":"Invalid request or unreadable site. Check the address and submitted values."})
+        except OSError:
+            self.reply(502,{"error":"External service unavailable. Check connectivity and configuration."})
+
 
 if __name__ == "__main__":
     init()
+    threading.Thread(target=scheduler,daemon=True).start()
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
     print(f"Website Analyzer running at http://{host}:{port}", flush=True)

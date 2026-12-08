@@ -1,0 +1,71 @@
+"""Optional real-browser acceptance test. Run from the repository root."""
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from playwright.sync_api import expect, sync_playwright
+from waitress import create_server
+import production
+import server
+import workspace
+
+
+def main():
+    with tempfile.TemporaryDirectory() as folder, patch.object(server,"DB",str(Path(folder)/"test.db")):
+        server.init()
+        app=create_server(production.application,host="127.0.0.1",port=0)
+        thread=threading.Thread(target=app.run,daemon=True)
+        thread.start()
+        base="http://127.0.0.1:"+str(app.effective_port)
+        def page_fixture(url,**kwargs):
+            with server.database() as db:
+                proof=db.execute("SELECT proof FROM projects LIMIT 1").fetchone()
+            html='<html lang="en"><head><title>Studio test</title><meta name="sitefolio-verification" content="'+(proof[0] if proof else "")+'"></head></html>'
+            return url,{},"" if kwargs.get("plain") else html,40,len(html)
+        try:
+            with patch.object(workspace,"fetch",side_effect=page_fixture),patch.object(server,"fetch",side_effect=page_fixture),sync_playwright() as pw:
+                browser=pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL","chrome"),headless=True)
+                page=browser.new_page(viewport={"width":1280,"height":850})
+                errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.goto(base)
+                page.get_by_label("Website address").fill("example.com")
+                page.get_by_role("button",name="Run audit").click()
+                expect(page.get_by_role("heading",name="Studio test")).to_be_visible()
+                page.get_by_label("Show").select_option("Passed")
+                with page.expect_download():
+                    page.get_by_role("button",name="Export JSON").click()
+                page.get_by_role("link",name="Workspace").click()
+                page.get_by_role("button",name="Create an account").click()
+                page.get_by_label("Username",exact=True).fill("designer")
+                page.get_by_label("Password").fill("test-only-password")
+                page.get_by_role("button",name="Create account",exact=True).click()
+                page.get_by_label("Add a monitored site").fill("https://example.com")
+                page.get_by_role("button",name="Add project").click()
+                page.get_by_role("button",name="Verify ownership").click()
+                expect(page.get_by_text("Ownership verified.",exact=True)).to_be_visible()
+                page.get_by_text("Monitoring settings",exact=True).click()
+                page.get_by_label("Frequency").select_option("7")
+                page.get_by_label("Additional paths").fill("/work")
+                page.get_by_role("button",name="Save settings").click()
+                expect(page.get_by_text("Next scheduled run",exact=False)).to_be_visible()
+                page.set_viewport_size({"width":360,"height":800})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.get_by_role("button",name="Run project audit").click()
+                expect(page.get_by_role("heading",name="Project coverage",exact=True)).to_be_visible()
+                page.get_by_text("https://example.com/work",exact=True).click()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert not errors, errors
+                browser.close()
+                print("PASS: desktop guest audit, filter, export, account, verification, schedule and mobile multi-page report.")
+        finally:
+            app.close()
+            thread.join(timeout=2)
+
+
+if __name__=="__main__":
+    main()
