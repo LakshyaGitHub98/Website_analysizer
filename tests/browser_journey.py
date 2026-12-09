@@ -11,6 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 from waitress import create_server
 import production
 import server
+import technology
 import workspace
 
 
@@ -22,10 +23,14 @@ def main():
         thread.start()
         base="http://127.0.0.1:"+str(app.effective_port)
         def page_fixture(url,**kwargs):
-            html='<html lang="en"><head><title>Studio test</title></head></html>'
+            html='<html lang="en"><head><title>Studio test</title><script src="/jquery-1.12.4.min.js"></script></head></html>'
             return url,{},"" if kwargs.get("plain") else html,40,len(html)
+        def advisory(path,payload=None):
+            if path=="/v1/querybatch":
+                return {"results":[{"vulns":[{"id":"GHSA-test-1234"}]}]}
+            return {"summary":"Example vulnerability for browser journey","published":"2026-12-01T00:00:00Z","affected":[]}
         try:
-            with patch.object(workspace,"fetch",side_effect=page_fixture),patch.object(server,"fetch",side_effect=page_fixture),sync_playwright() as pw:
+            with patch.object(workspace,"fetch",side_effect=page_fixture),patch.object(server,"fetch",side_effect=page_fixture),patch.object(technology,"osv_request",side_effect=advisory),sync_playwright() as pw:
                 browser=pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL","chrome"),headless=True)
                 page=browser.new_page(viewport={"width":1280,"height":850})
                 errors=[]
@@ -34,6 +39,8 @@ def main():
                 page.get_by_label("Website address").fill("example.com")
                 page.get_by_role("button",name="Run audit").click()
                 expect(page.get_by_role("heading",name="Studio test")).to_be_visible()
+                expect(page.get_by_role("heading",name="Technology and advisory check")).to_be_visible()
+                expect(page.get_by_role("link",name="Review GHSA-test-1234")).to_be_visible()
                 page.get_by_label("Show").select_option("Passed")
                 with page.expect_download():
                     page.get_by_role("button",name="Export JSON").click()

@@ -37,6 +37,8 @@ Guests can submit 15 audits per source IP per rolling hour. A running project au
 
 The HTML worker evaluates titles, descriptions, canonical links, headings, image alternatives, language, mobile viewport, response-header latency, uncompressed HTML size, image dimensions, HTTPS, mixed content, cookie transport flags, CSP presence and content-type protection. Technology markers include their evidence. The default report shows observed pass counts and reviewed actions. Results concern the requested pages and the checks that ran.
 
+The report lists public technology evidence from the primary page. Exact jQuery, Bootstrap and Lodash versions found in script filenames are checked against OSV's npm advisories. Framework or server versions without a supported package mapping remain visible with an explicit coverage status. Matched advisories link to OSV and show their publication date and fixed versions when supplied. Confirm the actual installed package before acting on a public fingerprint. OSV receives package names and versions, not the scanned URL.
+
 Project audits enforce same-origin navigation and honor robots rules when fetching configured or discovered pages. The first successful page provides the summary when the primary page fails. Coverage identifies individual failures. The browser measurements below are optional.
 
 ## Optional providers
@@ -45,12 +47,14 @@ Configure values in the service environment. Docker Compose can read a local ign
 
 | Feature | Variables | Operation |
 |---|---|---|
-| Mobile Lighthouse | `PAGESPEED_KEY` | Enable PageSpeed Insights in the Google project. The owner opts into sending the summary page URL to Google. Displays lab Performance and Accessibility scores plus available LCP, CLS and blocking time. |
+| Mobile Lighthouse | `PAGESPEED_KEY` | Enable PageSpeed Insights in the Google project. The owner opts into sending the summary page URL to Google. Displays Performance, Accessibility, Best Practices and SEO scores, available LCP, CLS and blocking time, and the largest measured opportunities. |
 | Subscription billing | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `PUBLIC_ORIGIN` | Configure a recurring price and enable the Stripe customer portal. Use one Stripe mode consistently. Checkout and the portal are available from Workspace. |
 
 Register **POST /api/stripe/webhook** in Stripe for customer.subscription.created, customer.subscription.updated and customer.subscription.deleted. Stripe signatures and timestamp freshness are verified. The service reconciles the customer's current subscriptions for the configured price and deduplicates events. Active and trialing subscriptions grant Pro. Use test mode to exercise checkout, cancellation, upgrade and webhook replay before switching to live billing. Pricing and currency come from your Stripe price.
 
 Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed), [Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create).
+
+The [browser and technology audit plan](BROWSER_AND_TECH_AUDIT_PLAN.md) specifies full Lighthouse presentation, an isolated Playwright worker, wider technology coverage, advisory confidence rules and release gates. Playwright currently runs the application's browser acceptance tests.
 
 ## Deployment
 

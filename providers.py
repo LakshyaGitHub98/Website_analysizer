@@ -6,6 +6,7 @@ import os
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from technology import advisories
 
 
 def request(url, data=None, headers=None, timeout=25):
@@ -17,9 +18,10 @@ def enrich(report, lab=False):
     failed = sorted((c for c in report["checks"] if not c["passed"]), key=lambda c: c["priority"] != "High")
     report["actions"] = [dict(rule=c["id"], text=c["fix"]) for c in failed[:3]]
     report["modules"] = {}
+    report["advisories"] = advisories(report.get("technologies", []))
     if lab:
         try:
-            query = urlencode({"url": report["url"], "key": os.environ["PAGESPEED_KEY"], "strategy": "mobile", "category": ["performance", "accessibility"]}, doseq=True)
+            query = urlencode({"url": report["url"], "key": os.environ["PAGESPEED_KEY"], "strategy": "mobile", "category": ["performance", "accessibility", "best-practices", "seo"]}, doseq=True)
             response = request("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?" + query, timeout=90)
             result = response["lighthouseResult"]
             if result.get("runtimeError"):
@@ -31,6 +33,24 @@ def enrich(report, lab=False):
             report["field"] = {key: fields[key]["category"] for key in ("LARGEST_CONTENTFUL_PAINT_MS","INTERACTION_TO_NEXT_PAINT","CUMULATIVE_LAYOUT_SHIFT_SCORE") if fields.get(key,{}).get("category")}
             report["fieldScope"] = experience.get("id","")
             report["labFindings"] = [{"name":entry.get("title",key),"evidence":entry.get("displayValue") or "Failed in the mobile lab run."} for key,entry in result["audits"].items() if entry.get("scoreDisplayMode")=="binary" and entry.get("score")==0]
+            opportunities = []
+            for key, entry in result["audits"].items():
+                savings = entry.get("details", {}).get("overallSavingsMs", 0)
+                if isinstance(savings, (int, float)) and savings > 0:
+                    opportunities.append({
+                        "id": key,
+                        "name": entry.get("title", key)[:160],
+                        "savingsMs": round(savings),
+                        "display": entry.get("displayValue", "")[:120],
+                    })
+            report["lighthouse"] = {
+                "requestedUrl": report["url"],
+                "finalUrl": result.get("finalDisplayedUrl", ""),
+                "analyzedAt": result.get("fetchTime", ""),
+                "version": result.get("lighthouseVersion", ""),
+                "strategy": "mobile",
+                "opportunities": sorted(opportunities, key=lambda item: -item["savingsMs"])[:5],
+            }
             report["modules"]["lab"] = "complete"
         except Exception:
             report["modules"]["lab"] = "unavailable"

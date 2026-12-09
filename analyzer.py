@@ -6,6 +6,7 @@ import ssl
 import time
 from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+from technology import detect
 
 LIMIT = 2 * 1024 * 1024
 AGENT = "WebsiteAnalyzer/1.0"
@@ -175,4 +176,5 @@ def analyze(url, headers, html, latency, size):
     for marker, label in [("/_next/static/", "Next.js"), ("/wp-content/", "WordPress"), ("/_nuxt/", "Nuxt")]:
         if any(marker in src for src in scripts):
             signals.append((label, f"Script URL contains {marker}"))
-    return dict(url=url, title=title[:180], checks=checks, signals=signals, latency=latency, bytes=size, version="2.0")
+    return dict(url=url, title=title[:180], checks=checks, signals=signals,
+                technologies=detect(page, headers), latency=latency, bytes=size, version="3.0")

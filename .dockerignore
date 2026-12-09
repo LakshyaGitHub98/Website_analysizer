@@ -2,6 +2,7 @@
 !requirements.txt
 !analyzer.py
 !providers.py
+!technology.py
 !server.py
 !workspace.py
 !production.py

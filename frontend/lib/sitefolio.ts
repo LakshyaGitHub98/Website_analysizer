@@ -7,6 +7,9 @@ export type Report = PageResult & {
   field?:Record<string,string>; fieldScope?:string; labFindings?:{name:string;evidence:string}[];
   siteSummary?:{scanned:number;failed:number;issues:number};
   siteFindings?:{id:string;group:string;name:string;priority:string;fix:string;pages:string[]}[];
+  technologies?:{name:string;version:string|null;evidence:string;confidence:string;package:string|null;ecosystem:string|null}[];
+  advisories?:{checkedAt:string;status:string;items:{id:string;technology:string;version:string;summary:string;published:string|null;recent:boolean;fixedVersions:string[];source:string}[];coverage:{name:string;version:string|null;status:string}[]};
+  lighthouse?:{requestedUrl:string;finalUrl:string;analyzedAt:string;version:string;strategy:string;opportunities:{id:string;name:string;savingsMs:number;display:string}[]};
 };
 export type GuestRun = {id:string; url:string; created:number; token?:string; finalUrl?:string; version?:string; outcomes?:Record<string,boolean>};
 export type Project = {id:string;url:string;isOwner:boolean;cadence:number;due:number;paths:string[];lab:number;discover:number;watch:boolean;members:string[];alerts:{audit:string;message:string}[];runs:{id:string;created:number;state:string}[]};
