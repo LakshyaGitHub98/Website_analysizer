@@ -4,23 +4,27 @@ Sitefolio turns a public URL into evidence-backed fixes. A guest can audit a pag
 
 ## Start
 
-Requires Python 3.10 or newer. From the repository root:
+Requires Python 3.10+ and Node.js 22. From the repository root:
 
 ```sh
+cd frontend
+npm ci
+npm run build
+cd ..
 python server.py
 ```
 
-Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:8000/workspace). Core features run with the Python standard library. Real audits need outbound DNS and HTTP(S). The sample report works offline.
+Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:8000/workspace). The generated Next.js UI uses shadcn components and the audit API uses the Python standard library. Real audits need outbound DNS and HTTP(S). The sample report works offline.
 
 ## First project
 
 1. Create an account in Workspace. Add the HTTPS URL for the primary page.
 2. Copy the generated verification meta tag into the **head of the site's HTTPS homepage**. The homepage and project must use the same origin. Keep the tag published and select **Verify ownership**.
-3. In **Monitoring settings**, enter additional URL-encoded paths, select manual, daily or weekly runs and optionally enable in-app alerts. Save.
+3. In **Monitoring settings**, enter additional URL-encoded paths or enable limited internal-link discovery, select manual, daily or weekly runs and optionally enable in-app alerts. Save.
 4. Select **Run project audit**. Open a finding to see the underlying observation and suggested fix. Inspect coverage for each page, expand failed checks, or export JSON.
 5. Rerun after a fix. Comparable primary-page reports show newly failing and resolved rules. Alerts for regressions, partial results and failures appear on the project card when enabled. Add an existing username under **Project access** to share read-only access. Revoke access from the same panel.
 
-Guest credentials live in the submitting browser. Guest reports expire after seven days. Workspace reports are accessible across signed-in devices for 90 days. Usernames are case-insensitive. Sessions expire after seven days. This release has no email-based password reset.
+Guest credentials live in the submitting browser. Guest reports expire after seven days. Workspace reports are accessible across signed-in devices for 90 days. Usernames are case-insensitive. Sessions expire after seven days. Account creation shows a one-time recovery code. Save it to reset the password later.
 
 | Limit | Free | Pro |
 |---|---:|---:|
@@ -32,7 +36,7 @@ Guests can submit 15 audits per source IP per rolling hour. A running project au
 
 ## Audit coverage
 
-The HTML worker evaluates titles, descriptions, canonical links, headings, image alternatives, language, mobile viewport, response-header latency, uncompressed HTML size, HTTPS, CSP presence and content-type protection. Technology markers include their evidence. The default report shows observed pass counts and reviewed actions. Results concern the requested pages and the checks that ran.
+The HTML worker evaluates titles, descriptions, canonical links, headings, image alternatives, language, mobile viewport, response-header latency, uncompressed HTML size, image dimensions, HTTPS, mixed content, cookie transport flags, CSP presence and content-type protection. Technology markers include their evidence. The default report shows observed pass counts and reviewed actions. Results concern the requested pages and the checks that ran.
 
 Project audits recheck ownership before every run, enforce same-origin navigation and honor robots rules when fetching the configured content pages. The first successful page provides the summary when the primary page fails. Coverage identifies individual failures. The browser measurements below are optional.
 
@@ -43,12 +47,11 @@ Configure values in the service environment. Docker Compose can read a local ign
 | Feature | Variables | Operation |
 |---|---|---|
 | Mobile Lighthouse | `PAGESPEED_KEY` | Enable PageSpeed Insights in the Google project. The owner opts into sending the summary page URL to Google. Displays lab Performance and Accessibility scores plus available LCP, CLS and blocking time. |
-| AI prioritization | `OPENAI_API_KEY`, `OPENAI_MODEL` | Use a model available to your account that supports the Responses API. Sends reviewed rule IDs, priority and remedies. Validates returned IDs. Reviewed fixes remain available on provider failure. |
 | Subscription billing | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `PUBLIC_ORIGIN` | Configure a recurring price and enable the Stripe customer portal. Use one Stripe mode consistently. Checkout and the portal are available from Workspace. |
 
 Register **POST /api/stripe/webhook** in Stripe for customer.subscription.created, customer.subscription.updated and customer.subscription.deleted. Stripe signatures and timestamp freshness are verified. The service reconciles the customer's current subscriptions for the configured price and deduplicates events. Active and trialing subscriptions grant Pro. Use test mode to exercise checkout, cancellation, upgrade and webhook replay before switching to live billing. Pricing and currency come from your Stripe price.
 
-Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed), [OpenAI Responses](https://platform.openai.com/docs/api-reference/responses/create), [Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create).
+Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed), [Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create).
 
 ## Deployment
 
@@ -75,10 +78,10 @@ Submit `POST /api/audits` with JSON `{"url":"https://example.com"}`. HTTP 202 re
 
 ```sh
 python -m unittest discover -s tests
-node --check web/app.js
-node --check web/workspace.js
+cd frontend
+npm run typecheck
 ```
 
 The browser acceptance test uses a temporary database, the production server and a controlled page fixture. It exercises an actual desktop and mobile-sized Chromium session. Install Playwright, Waitress and Chrome, then run `python tests/browser_journey.py`. CI installs Chromium and sets `BROWSER_CHANNEL=chromium`. Provider tests use signed webhook fixtures and mocked external responses.
 
-The [original product blueprint](Website%20Analyzer%20Blueprint.html) records the long-term architecture and release criteria. This release uses a single-process worker pool and SQLite. Horizontal scaling, field Core Web Vitals and open-ended site discovery remain future work.
+The [original product blueprint](Website%20Analyzer%20Blueprint.html) records the long-term architecture and release criteria. This release uses a single-process worker pool and SQLite. Horizontal scaling, live provider configuration and horizontal scaling require deployment setup.

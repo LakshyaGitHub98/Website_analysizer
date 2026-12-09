@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 from http.cookies import SimpleCookie
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 from urllib.robotparser import RobotFileParser
 
 from analyzer import AGENT, Page, analyze, fetch, target
@@ -25,9 +25,10 @@ def schema(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT UNIQUE, salt BLOB, password BLOB, customer TEXT UNIQUE, pro INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS recovery(user TEXT PRIMARY KEY, digest TEXT);
     CREATE TABLE IF NOT EXISTS attempts(client TEXT, created INTEGER);
     CREATE INDEX IF NOT EXISTS attempts_client ON attempts(client, created);
-    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, owner TEXT, url TEXT, proof TEXT, verified INTEGER DEFAULT 0, cadence INTEGER DEFAULT 0, due INTEGER DEFAULT 0, paths TEXT DEFAULT '[]', lab INTEGER DEFAULT 0, ai INTEGER DEFAULT 0, UNIQUE(owner,url));
+    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, owner TEXT, url TEXT, proof TEXT, verified INTEGER DEFAULT 0, cadence INTEGER DEFAULT 0, due INTEGER DEFAULT 0, paths TEXT DEFAULT '[]', lab INTEGER DEFAULT 0, UNIQUE(owner,url));
     CREATE TABLE IF NOT EXISTS members(project TEXT, user TEXT, PRIMARY KEY(project,user));
     CREATE TABLE IF NOT EXISTS project_runs(audit TEXT PRIMARY KEY, project TEXT, created INTEGER);
     CREATE INDEX IF NOT EXISTS runs_project ON project_runs(project,created);
@@ -36,6 +37,8 @@ def schema(db):
     CREATE TABLE IF NOT EXISTS alerts(project TEXT, audit TEXT PRIMARY KEY, message TEXT);
     CREATE TABLE IF NOT EXISTS checkouts(user TEXT PRIMARY KEY, url TEXT, expires INTEGER);
     """)
+    if "discover" not in {row[1] for row in db.execute("PRAGMA table_info(projects)")}:
+        db.execute("ALTER TABLE projects ADD COLUMN discover INTEGER NOT NULL DEFAULT 0")
 
 
 def stamp():
@@ -58,6 +61,12 @@ def password_hash(password, salt):
     return hashlib.scrypt(password.encode(),salt=salt,n=16384,r=8,p=1,dklen=32)
 
 
+def recovery_key(db, uid):
+    code = secrets.token_urlsafe(24)
+    db.execute("INSERT OR REPLACE INTO recovery VALUES(?,?)",(uid,token_hash(code)))
+    return code
+
+
 def authenticate(db, handler, action, body):
     name, password = body.get("name"), body.get("password")
     if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_-]{3,40}",name) or not isinstance(password,str) or not 10<=len(password)<=200:
@@ -76,6 +85,14 @@ def authenticate(db, handler, action, body):
             db.execute("INSERT INTO users(id,name,salt,password) VALUES(?,?,?,?)",(uid,name.lower(),salt,password_hash(password,salt)))
         except sqlite3.IntegrityError:
             raise Problem(409,"That username is unavailable.")
+    elif action=="recover":
+        code = body.get("code")
+        if not user or not isinstance(code,str) or not db.execute("DELETE FROM recovery WHERE user=? AND digest=?",(user["id"],token_hash(code))).rowcount:
+            raise Problem(401,"Incorrect username or recovery code.")
+        uid=user["id"]
+        salt=secrets.token_bytes(16)
+        db.execute("UPDATE users SET salt=?,password=? WHERE id=?",(salt,password_hash(password,salt),uid))
+        db.execute("DELETE FROM sessions WHERE user=?",(uid,))
     else:
         match = password_hash(password,user["salt"] if user else bytes(16))
         if not user or not hmac.compare_digest(match,user["password"]):
@@ -85,7 +102,7 @@ def authenticate(db, handler, action, body):
     db.execute("DELETE FROM sessions WHERE expires<=?",(stamp(),))
     db.execute("INSERT INTO sessions VALUES(?,?,?)",(token_hash(token),uid,stamp()+86400*7))
     handler.session_cookie = cookie_header(token,604800)
-    return {"ok":True}
+    return {"ok":True,"recovery":recovery_key(db,uid)} if action in ("register","recover") else {"ok":True}
 
 
 def cookie_header(value, age):
@@ -113,21 +130,37 @@ def project_report(project):
     site = origin(project["url"])
     robots = RobotFileParser()
     robots.parse(fetch(site+"/robots.txt", origin=site, plain=True)[2].splitlines())
-    urls = [project["url"]] + [site+p for p in json.loads(project["paths"])]
+    urls = list(dict.fromkeys([project["url"]] + [site+p for p in json.loads(project["paths"])]))
+    limit = 10 if project["pro"] else 3
     pages = []
-    for url in dict.fromkeys(urls):
+    for url in urls:
         try:
             if not robots.can_fetch(AGENT,url):
                 raise ValueError("Disallowed by robots.txt.")
             # Check policy on every redirect before opening the next destination.
             snapshot = fetch(url,origin=site,allowed=robots.can_fetch)
             pages.append(analyze(*snapshot))
+            if project["discover"] and len(urls) < limit:
+                document = Page()
+                document.feed(snapshot[2])
+                for anchor in document.tags.get("a", []):
+                    href = anchor.get("href","").strip()
+                    if not href or href.startswith("#") or "download" in anchor:
+                        continue
+                    try:
+                        candidate = target(urljoin(snapshot[0],href))
+                    except ValueError:
+                        continue
+                    if origin(candidate)==site and not urlsplit(candidate).query and candidate not in urls and robots.can_fetch(AGENT,candidate):
+                        urls.append(candidate)
+                    if len(urls)>=limit:
+                        break
         except (ValueError,OSError) as exc:
             pages.append({"url":url,"error":str(exc)[:180]})
     usable = next((p for p in pages if "checks" in p),None)
     if not usable:
         raise ValueError(pages[0]["error"])
-    result = providers.enrich(dict(usable),project["lab"],project["ai"])
+    result = providers.enrich(dict(usable),project["lab"])
     result["pages"] = pages
     result["partial"] = any("error" in p for p in pages) or any(v!="complete" for v in result["modules"].values())
     return result
@@ -142,7 +175,7 @@ def find_project(db, uid, pid, owner=False):
 
 def list_projects(db, uid):
     result=[]
-    for row in db.execute("SELECT p.* FROM projects p WHERE owner=? OR id IN (SELECT project FROM members WHERE user=?) ORDER BY rowid DESC",(uid,uid)):
+    for row in db.execute("SELECT p.id,p.owner,p.url,p.proof,p.verified,p.cadence,p.due,p.paths,p.lab,p.discover FROM projects p WHERE owner=? OR id IN (SELECT project FROM members WHERE user=?) ORDER BY rowid DESC",(uid,uid)):
         p=dict(row)
         p["isOwner"]=p.pop("owner")==uid
         if not p["isOwner"]:
@@ -166,10 +199,10 @@ def settings(db, p, body):
             raise Problem(422,"Each additional page must be a URL-encoded path on this site.")
     if days and not p["verified"]:
         raise Problem(422,"Verify the project before scheduling audits.")
-    lab, ai = body.get("lab") is True, body.get("ai") is True
-    if lab and not os.getenv("PAGESPEED_KEY") or ai and not (os.getenv("OPENAI_API_KEY") and os.getenv("OPENAI_MODEL")):
+    lab = body.get("lab") is True
+    if lab and not os.getenv("PAGESPEED_KEY"):
         raise Problem(422,"This integration is unavailable.")
-    db.execute("UPDATE projects SET paths=?,cadence=?,due=?,lab=?,ai=? WHERE id=?",(json.dumps(paths),days*86400,stamp()+days*86400 if days else 0,lab,ai,p["id"]))
+    db.execute("UPDATE projects SET paths=?,cadence=?,due=?,lab=?,discover=? WHERE id=?",(json.dumps(paths),days*86400,stamp()+days*86400 if days else 0,lab,body.get("discover") is True,p["id"]))
     if body.get("watch") is True:
         db.execute("INSERT OR IGNORE INTO watches VALUES(?)",(p["id"],))
     else:
@@ -220,16 +253,21 @@ def webhook(db,raw,signature):
 def route(db,handler,path,body,enqueue):
     action=path.removeprefix("/api/workspace/").strip("/")
     post=handler.command=="POST"
-    if post and action in ("register","login"):
+    if post and action in ("register","login","recover"):
         return authenticate(db,handler,action,body)
     user,session=account(db,handler)
     if not post and action=="me":
-        return {"name":user["name"] if user else None,"pro":bool(user and user["pro"]),"billing":providers.billing_enabled(),"lab":bool(os.getenv("PAGESPEED_KEY")),"ai":bool(os.getenv("OPENAI_API_KEY") and os.getenv("OPENAI_MODEL")),"projects":list_projects(db,user["id"]) if user else []}
+        return {"name":user["name"] if user else None,"pro":bool(user and user["pro"]),"billing":providers.billing_enabled(),"lab":bool(os.getenv("PAGESPEED_KEY")),"projects":list_projects(db,user["id"]) if user else []}
     if not user:
         raise Problem(401,"Sign in to open your workspace.")
     if not post:
         raise Problem(404,"Unknown workspace endpoint.")
     uid=user["id"]
+    if action=="recovery-key":
+        password=body.get("password")
+        if not isinstance(password,str) or not hmac.compare_digest(password_hash(password,user["salt"]),user["password"]):
+            raise Problem(401,"Incorrect password.")
+        return {"recovery":recovery_key(db,uid)}
     if action=="logout":
         db.execute("DELETE FROM sessions WHERE token=?",(session,))
         handler.session_cookie=cookie_header("",0)

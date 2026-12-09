@@ -13,37 +13,27 @@ def request(url, data=None, headers=None, timeout=25):
         return json.load(response)
 
 
-def enrich(report, lab=False, ai=False):
+def enrich(report, lab=False):
     failed = sorted((c for c in report["checks"] if not c["passed"]), key=lambda c: c["priority"] != "High")
     report["actions"] = [dict(rule=c["id"], text=c["fix"]) for c in failed[:3]]
     report["modules"] = {}
     if lab:
         try:
             query = urlencode({"url": report["url"], "key": os.environ["PAGESPEED_KEY"], "strategy": "mobile", "category": ["performance", "accessibility"]}, doseq=True)
-            result = request("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?" + query, timeout=90)["lighthouseResult"]
+            response = request("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?" + query, timeout=90)
+            result = response["lighthouseResult"]
             if result.get("runtimeError"):
                 raise ValueError("Incomplete Lighthouse run")
             report["lab"] = {k: result["audits"][k]["displayValue"] for k in ("largest-contentful-paint", "cumulative-layout-shift", "total-blocking-time") if result["audits"].get(k, {}).get("displayValue")}
             report["labScores"] = {k: round(v["score"] * 100) for k,v in result["categories"].items() if isinstance(v.get("score"), (int,float))}
+            experience = response.get("loadingExperience",{})
+            fields = experience.get("metrics",{})
+            report["field"] = {key: fields[key]["category"] for key in ("LARGEST_CONTENTFUL_PAINT_MS","INTERACTION_TO_NEXT_PAINT","CUMULATIVE_LAYOUT_SHIFT_SCORE") if fields.get(key,{}).get("category")}
+            report["fieldScope"] = experience.get("id","")
+            report["labFindings"] = [{"name":entry.get("title",key),"evidence":entry.get("displayValue") or "Failed in the mobile lab run."} for key,entry in result["audits"].items() if entry.get("scoreDisplayMode")=="binary" and entry.get("score")==0]
             report["modules"]["lab"] = "complete"
         except Exception:
             report["modules"]["lab"] = "unavailable"
-    if ai and failed:
-        try:
-            # Only send curated rules and remedies. No page content or identifiers.
-            payload = {"model": os.environ["OPENAI_MODEL"], "store": False, "max_output_tokens": 400,
-                       "instructions": "Prioritize up to three of these website repairs. Output a JSON array of their rule IDs only.",
-                       "input": json.dumps([{"id": c["id"], "priority": c["priority"], "fix": c["fix"]} for c in failed])}
-            result = request("https://api.openai.com/v1/responses", json.dumps(payload).encode(), {"Content-Type":"application/json", "Authorization":"Bearer " + os.environ["OPENAI_API_KEY"]})
-            output = "".join(p.get("text", "") for msg in result["output"] for p in msg.get("content", []) if p.get("type") == "output_text")
-            ids = json.loads(output)
-            rules = {c["id"]:c["fix"] for c in failed}
-            if not isinstance(ids, list) or not 1 <= len(ids) <= 3 or len(set(ids)) != len(ids) or any(i not in rules for i in ids):
-                raise ValueError("Unexpected recommendation")
-            report["actions"] = [dict(rule=i,text=rules[i]) for i in ids]
-            report["modules"]["ai"] = "complete"
-        except Exception:
-            report["modules"]["ai"] = "template fallback"
     return report
 
 

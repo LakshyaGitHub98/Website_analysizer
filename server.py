@@ -1,5 +1,8 @@
 """Run with python server.py. One process owns the bounded local job queue."""
 import hashlib
+import base64
+import mimetypes
+import re
 import json
 import os
 import secrets
@@ -20,9 +23,21 @@ DB = os.environ.get("AUDIT_DB", str(ROOT / "reports.sqlite3"))
 POOL = ThreadPoolExecutor(3)
 SLOTS = threading.BoundedSemaphore(12)
 TTL = 7 * 86400
-ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
-ASSETS.update({"/workspace":("workspace.html","text/html"), "/workspace.js":("workspace.js","text/javascript")})
-ASSETS["/workspace.css"]=("workspace.css","text/css")
+FRONTEND = ROOT / "frontend" / "out"
+
+
+def static_asset(path):
+    if path in ("/", "/workspace", "/workspace/"):
+        file = FRONTEND / path.strip("/") / "index.html"
+    elif path.startswith("/_next/static/") and re.fullmatch(r"/[A-Za-z0-9_./~%-]+", path):
+        file = FRONTEND / path.lstrip("/")
+    else:
+        return None
+    file = file.resolve()
+    if file.is_relative_to(FRONTEND.resolve()) and file.is_file():
+        media = {".js":"text/javascript",".css":"text/css",".html":"text/html"}.get(file.suffix)
+        return file.read_bytes(), media or mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+    return None
 
 
 def database():
@@ -163,7 +178,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+        policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        if media == "text/html":
+            scripts = re.findall(rb"<script(?:\s[^>]*)?>(.*?)</script>", raw, re.S)
+            hashes = ["'sha256-" + base64.b64encode(hashlib.sha256(script).digest()).decode() + "'" for script in scripts if script]
+            policy += "; script-src 'self' " + " ".join(hashes) + "; style-src 'self' 'unsafe-inline'"
+        self.send_header("Content-Security-Policy", policy)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -175,9 +195,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200,{"ok":True})
         if path.startswith("/api/workspace/"):
             return self.workspace_request(path)
-        if path in ASSETS:
-            name, media = ASSETS[path]
-            return self.reply(200, (ROOT / "web" / name).read_bytes(), media)
+        asset = static_asset(path)
+        if asset:
+            return self.reply(200, *asset)
         if path.startswith("/api/audits/"):
             with database() as db:
                 key=path.split("/")[-1]

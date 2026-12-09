@@ -154,6 +154,17 @@ def analyze(url, headers, html, latency, size):
     check("weight", "Performance", "HTML transfer size", size <= 150000, f"{size:,} bytes of uncompressed HTML.", "Reduce duplicated inline markup and defer secondary content.")
     check("response", "Performance", "Response headers within one second", latency <= 1000, f"{latency:,} ms from analyzer to response headers, including redirects.", "Inspect redirect chains, caching and server processing time.")
     secure = url.startswith("https://")
+    if secure:
+        resources = [a.get("src", "").strip().lower() for tag in ("img","script","iframe","audio","video","source") for a in tags.get(tag, [])]
+        insecure = sum(src.startswith("http://") for src in resources)
+        check("mixed", "Security", "HTTPS embedded resources", not insecure, f"{insecure} embedded sources explicitly use HTTP.", "Use HTTPS URLs for embedded resources.", "High")
+    cookie_lines = headers.get_all("Set-Cookie", []) if hasattr(headers, "get_all") else []
+    if secure and cookie_lines:
+        unprotected = sum("secure" not in {part.strip().lower() for part in line.split(";")[1:]} for line in cookie_lines)
+        check("cookie-transport", "Security", "Secure cookie transport", not unprotected, f"{unprotected} of {len(cookie_lines)} response cookies omit Secure.", "Mark HTTPS-only cookies Secure.")
+    if imgs:
+        unsized = sum(not a.get("width") or not a.get("height") for a in imgs)
+        check("image-size", "Performance", "Explicit image dimensions", not unsized, f"{unsized} of {len(imgs)} images omit width or height attributes.", "Reserve image space with dimensions or a matching CSS aspect ratio.")
     check("https", "Security", "HTTPS connection", secure, "TLS certificate verified." if secure else "Page served over HTTP.", "Serve the page over HTTPS.", "High")
     check("csp", "Security", "Content Security Policy header", headers.get("Content-Security-Policy"), "Header present." if headers.get("Content-Security-Policy") else "Header absent.", "Review resource requirements and deploy an appropriate CSP.")
     check("nosniff", "Security", "Content-type protection", headers.get("X-Content-Type-Options", "").lower() == "nosniff", headers.get("X-Content-Type-Options", "Header absent.")[:100], "Send X-Content-Type-Options with the value nosniff.")
@@ -164,4 +175,4 @@ def analyze(url, headers, html, latency, size):
     for marker, label in [("/_next/static/", "Next.js"), ("/wp-content/", "WordPress"), ("/_nuxt/", "Nuxt")]:
         if any(marker in src for src in scripts):
             signals.append((label, f"Script URL contains {marker}"))
-    return dict(url=url, title=title[:180], checks=checks, signals=signals, latency=latency, bytes=size, version="1.0")
+    return dict(url=url, title=title[:180], checks=checks, signals=signals, latency=latency, bytes=size, version="2.0")

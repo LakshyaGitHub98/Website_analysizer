@@ -110,15 +110,14 @@ class WorkspaceTest(unittest.TestCase):
     def test_optional_provider_outputs(self):
         report={"url":"https://example.com/","checks":[{"id":"title","passed":False,"priority":"High","fix":"Set a title."}]}
         lab={"lighthouseResult":{"categories":{"performance":{"score":.87}},"audits":{"largest-contentful-paint":{"displayValue":"2.3 s"}}}}
-        ai={"output":[{"content":[{"type":"output_text","text":'["title"]'}]}]}
-        with patch.dict(os.environ,{"PAGESPEED_KEY":"sample","OPENAI_MODEL":"sample","OPENAI_API_KEY":"sample"}),patch.object(providers,"request",side_effect=[lab,ai]) as request:
-            providers.enrich(report,True,True)
+        with patch.dict(os.environ,{"PAGESPEED_KEY":"sample"}),patch.object(providers,"request",return_value=lab) as request:
+            providers.enrich(report,True)
             self.assertEqual(report["labScores"]["performance"],87)
-            self.assertEqual(report["modules"]["ai"],"complete")
-            self.assertNotIn(b"example.com",request.call_args.args[1])
+            request.assert_called_once()
         with patch.object(providers,"request",side_effect=OSError):
-            providers.enrich(report,True,True)
-            self.assertEqual(report["modules"],{"lab":"unavailable","ai":"template fallback"})
+            providers.enrich(report,True)
+            self.assertEqual(report["modules"],{"lab":"unavailable"})
+            self.assertEqual(report["actions"],[{"rule":"title","text":"Set a title."}])
 
     def test_checkout_reuse_and_portal(self):
         self.call("register",{"name":"customer","password":"long-test-password"})
@@ -129,3 +128,30 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(first,self.call("checkout",{}))
             self.assertEqual(self.call("portal",{})["url"],responses[-1]["url"])
             self.assertEqual(stripe.call_count,3)
+
+    def test_recovery_revokes_old_session(self):
+        first=self.call("register",{"name":"recoverable","password":"old-test-password"})
+        recovery=first["recovery"]
+        second=self.call("recover",{"name":"recoverable","password":"new-test-password","code":recovery},self.viewer)
+        self.assertIn("recovery",second)
+        self.assertIsNone(self.call("me")["name"])
+        self.assertEqual(self.call("me",client=self.viewer)["name"],"recoverable")
+        with self.assertRaises(HTTPError):
+            self.call("recover",{"name":"recoverable","password":"third-test-password","code":recovery})
+        self.call("login",{"name":"recoverable","password":"new-test-password"})
+
+    def test_discovery_stays_on_verified_origin_and_page_limit(self):
+        project={"url":"https://example.com/","proof":"proof","paths":"[]","lab":0,"discover":1,"pro":0}
+        fetched=[]
+        def fixture(url,**kwargs):
+            fetched.append(url)
+            if kwargs.get("plain"):
+                return url,{},"User-agent: *\nDisallow: /private",1,0
+            links='<a href="/work">Work</a><a href="/private">Private</a><a href="http://127.0.0.1">Internal</a><a href="/contact">Contact</a>'
+            head='<head><meta name="sitefolio-verification" content="proof"></head>'
+            html='<html>'+head+links+'</html>'
+            return url,{},html,1,len(html)
+        with patch.object(workspace,"fetch",side_effect=fixture):
+            report=workspace.project_report(project)
+        self.assertEqual([p["url"] for p in report["pages"]],["https://example.com/","https://example.com/work","https://example.com/contact"])
+        self.assertNotIn("http://127.0.0.1/",fetched)
