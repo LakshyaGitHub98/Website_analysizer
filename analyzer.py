@@ -1,6 +1,7 @@
 """Single-page, read-only website analysis."""
 import http.client
 import ipaddress
+import os
 import socket
 import ssl
 import time
@@ -8,8 +9,14 @@ from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 from technology import detect
 
+try:
+    import certifi
+except ImportError:  # Optional: the platform trust store is used when unavailable.
+    certifi = None
+
 LIMIT = 2 * 1024 * 1024
 AGENT = "WebsiteAnalyzer/1.0"
+FALLBACK = "The page could not be read. Check its address, TLS certificate or availability."
 
 
 def target(value):
@@ -28,6 +35,50 @@ def target(value):
     return urlunsplit((parts.scheme, authority, quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~"), quote(parts.query, safe="=&/%?:@!$'()*+,;~-._"), ""))
 
 
+def reason(exc):
+    """Short user-facing text for a failed read, never raw TLS or socket internals."""
+    text = str(exc).strip()
+    if not text or any(token in text for token in ("SSL", "_ssl", "Errno", "Traceback", "certificate verify failed")):
+        return FALLBACK
+    return text[:200]
+
+
+def ca_bundle():
+    path = certifi.where() if certifi else ""
+    return path if path and os.path.exists(path) else ""
+
+
+def tls_reason(hostname, asked, served):
+    note = ""
+    if asked == "http" and served == "https":
+        note = " The site redirects HTTP to HTTPS, so the page cannot be read without a working certificate."
+    return (f"The HTTPS certificate for {hostname} could not be verified. It may be expired, "
+            f"self-signed or missing an intermediate certificate.{note}")
+
+
+def opened(address, port, timeout, hostname=None):
+    """Open a TCP connection and, when a hostname is given, a verified TLS session."""
+    sock = socket.create_connection((address, port), timeout=timeout)
+    if hostname is None:
+        return sock
+    try:
+        return ssl.create_default_context().wrap_socket(sock, server_hostname=hostname)
+    except ssl.SSLCertVerificationError:
+        sock.close()
+        bundle = ca_bundle()
+        if not bundle:
+            raise
+        # Some platform stores cannot build current certificate chains (notably
+        # Windows with OpenSSL 1.1.1). A maintained bundle separates that case
+        # from a certificate that is genuinely broken.
+        sock = socket.create_connection((address, port), timeout=timeout)
+        try:
+            return ssl.create_default_context(cafile=bundle).wrap_socket(sock, server_hostname=hostname)
+        except ssl.SSLError:
+            sock.close()
+            raise
+
+
 def public_address(host, port):
     answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     ips = [ipaddress.ip_address(a[4][0]) for a in answers]
@@ -41,24 +92,36 @@ def public_address(host, port):
 def fetch(url, *, origin=None, plain=False, allowed=None):
     started = time.monotonic()
     deadline = started + 25
+    asked = None
     for _ in range(5):
         url = target(url)
         u = urlsplit(url)
+        asked = asked or u.scheme
         if origin and f"{u.scheme}://{u.netloc}" != origin:
             raise ValueError("The page redirected outside the verified origin.")
         if allowed and not allowed(AGENT,url):
             raise ValueError("Disallowed by robots.txt.")
         secure = u.scheme == "https"
         port = 443 if secure else 80
-        address = public_address(u.hostname, port)
+        try:
+            address = public_address(u.hostname, port)
+        except socket.gaierror:
+            raise ValueError(f"The domain {u.hostname} could not be resolved.")
         conn = http.client.HTTPConnection(u.hostname, port)
         try:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ValueError("The page took too long to respond.")
-            conn.sock = socket.create_connection((address, port), timeout=min(8, remaining))
-            if secure:
-                conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=u.hostname)
+            try:
+                conn.sock = opened(address, port, min(8, remaining), u.hostname if secure else None)
+            except ssl.SSLCertVerificationError:
+                raise ValueError(tls_reason(u.hostname, asked, u.scheme))
+            except ssl.SSLError:
+                raise ValueError(f"The secure connection to {u.hostname} failed during the TLS handshake.")
+            except socket.timeout:
+                raise ValueError("The page took too long to respond.")
+            except (ConnectionError, OSError):
+                raise ValueError(f"Could not connect to {u.hostname}.")
             conn.request("GET", urlunsplit(("", "", u.path, u.query, "")), headers={"User-Agent": AGENT, "Accept": "text/plain" if plain else "text/html,application/xhtml+xml", "Accept-Encoding": "identity"})
             response = conn.getresponse()
             elapsed = round((time.monotonic() - started) * 1000)

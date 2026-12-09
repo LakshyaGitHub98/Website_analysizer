@@ -1,5 +1,6 @@
 import json
 import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -30,6 +31,41 @@ class AnalyzerTest(unittest.TestCase):
         result = analyzer.analyze("https://example.com", {}, "<title>A</title><svg><title>Icon</title></svg>", 1, 20)
         self.assertNotIn("alt", [c["id"] for c in result["checks"]])
         self.assertEqual(result["title"], "A")
+
+    def test_reason_hides_internals(self):
+        raw = ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1007)")
+        self.assertEqual(analyzer.reason(raw), analyzer.FALLBACK)
+        self.assertEqual(analyzer.reason(ValueError("This URL does not serve an HTML page.")), "This URL does not serve an HTML page.")
+
+    def test_platform_store_falls_back_to_bundle(self):
+        class Context:
+            def __init__(self, cafile=None):
+                self.cafile = cafile
+            def wrap_socket(self, sock, server_hostname=None):
+                if self.cafile is None:
+                    raise ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired")
+                return "verified:" + self.cafile
+        sock = type("Sock", (), {"close": lambda self: None})()
+        with patch.object(analyzer.ssl, "create_default_context", Context), \
+             patch.object(analyzer, "ca_bundle", return_value="bundle.pem"), \
+             patch.object(analyzer.socket, "create_connection", return_value=sock):
+            self.assertEqual(analyzer.opened("1.1.1.1", 443, 5, "example.com"), "verified:bundle.pem")
+        with patch.object(analyzer.ssl, "create_default_context", Context), \
+             patch.object(analyzer, "ca_bundle", return_value=""), \
+             patch.object(analyzer.socket, "create_connection", return_value=sock), \
+             self.assertRaises(ssl.SSLCertVerificationError):
+            analyzer.opened("1.1.1.1", 443, 5, "example.com")
+
+    def test_certificate_failure_is_explained(self):
+        failure = ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1007)")
+        with patch.object(analyzer, "public_address", return_value="93.184.216.34"), patch.object(analyzer, "opened", side_effect=failure):
+            with self.assertRaises(ValueError) as caught:
+                analyzer.fetch("https://example.com/")
+        text = str(caught.exception)
+        self.assertIn("could not be verified", text)
+        self.assertNotIn("_ssl", text)
+        self.assertIn("redirects HTTP to HTTPS", analyzer.tls_reason("example.com", "http", "https"))
+        self.assertNotIn("redirects", analyzer.tls_reason("example.com", "https", "https"))
 
     def test_guest_lifecycle(self):
         fixture = ("https://example.com/", {}, '<html lang="en"><title>Example</title><img src="x">', 50, 84)

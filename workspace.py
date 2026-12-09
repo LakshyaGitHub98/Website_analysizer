@@ -11,7 +11,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlsplit, urljoin
 from urllib.robotparser import RobotFileParser
 
-from analyzer import AGENT, Page, analyze, fetch, target
+from analyzer import AGENT, Page, analyze, fetch, reason, target
 import browser_audit
 import providers
 
@@ -149,7 +149,7 @@ def project_report(project):
                     if len(urls)>=limit:
                         break
         except (ValueError,OSError) as exc:
-            pages.append({"url":url,"error":str(exc)[:180]})
+            pages.append({"url":url,"error":reason(exc)[:180]})
     usable = next((p for p in pages if "checks" in p),None)
     if not usable:
         raise ValueError(pages[0]["error"])

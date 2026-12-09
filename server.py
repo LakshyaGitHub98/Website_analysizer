@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from analyzer import analyze, fetch, target
+from analyzer import FALLBACK, analyze, fetch, reason, target
 import browser_audit
 import providers
 import workspace
@@ -156,9 +156,9 @@ def work(key, url, project=None):
                 result["modules"]["browser"] = result["browser"]["status"]
         update(key, "complete", result)
     except ValueError as exc:
-        update(key, "failed", {"error": str(exc)[:200]})
+        update(key, "failed", {"error": reason(exc)})
     except Exception:
-        update(key, "failed", {"error": "The page could not be read. Check its address, TLS certificate or availability."})
+        update(key, "failed", {"error": FALLBACK})
     finally:
         SLOTS.release()
 
