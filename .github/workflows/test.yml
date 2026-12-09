@@ -26,13 +26,13 @@ jobs:
       - run: python tests/browser_worker_journey.py
         env:
           BROWSER_CHANNEL: chromium
-      - run: docker build -t sitefolio:test .
-      - run: docker compose config --quiet && docker build -f Dockerfile.browser -t sitefolio-browser:test .
+      - run: docker compose config --quiet && docker compose up -d --build
       - run: |
-          docker run -d --name sitefolio -p 127.0.0.1:8000:8000 sitefolio:test
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8000/healthz; then exit 0; fi
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8000/healthz; then break; fi
             sleep 2
           done
-          docker logs sitefolio
-          exit 1
+          curl --fail --silent --show-error http://127.0.0.1:8000/healthz
+          docker compose exec -T app python -c "import browser_audit; r=browser_audit.run('https://example.com/', '<html><h1>Ready</h1></html>'); print(r); assert r['status']=='complete', r"
+      - if: failure()
+        run: docker compose logs --tail=100
