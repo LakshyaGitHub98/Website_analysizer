@@ -36,6 +36,11 @@ def main():
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 page.goto(base)
+                page.get_by_role("button",name="Performance",exact=True).click()
+                expect(page.get_by_text("Measure response time",exact=False)).to_be_visible()
+                page.get_by_role("button",name="Explore sample report").click()
+                page.locator(".fix-list button").first.click()
+                expect(page.locator(".fix-evidence").first).to_contain_text("https://example.com/studio")
                 page.get_by_label("Website address").fill("example.com")
                 page.get_by_role("button",name="Run audit").click()
                 expect(page.get_by_role("heading",name="Studio test")).to_be_visible()

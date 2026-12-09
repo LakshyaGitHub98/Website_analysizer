@@ -64,6 +64,38 @@
 .empty-checks { padding: 16px; border: 1px dashed var(--color-border); border-radius: 10px; }
 .workspace-title { padding: 56px 0 30px; }
 
+.audit-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  align-items: center;
+  gap: clamp(32px, 7vw, 100px);
+  padding-block: clamp(42px, 6vw, 88px);
+}
+.desk-form h1 { margin-bottom: 32px; font-size: clamp(46px, 6vw, 84px); }
+.desk-form h1 span { color: #755532; }
+.desk-form small { display: block; margin-top: 12px; }
+.address-line { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding: 5px; border: 1px solid #979188; background: #fffefa; border-radius: 8px; }
+.address-line:focus-within { outline: 2px solid #786959; outline-offset: 3px; }
+.address-line input { min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.address-line input:focus-visible { box-shadow: none; }
+.address-line button { flex: none; min-height: 42px; background: #342e28; }
+.desk-guide { padding-left: clamp(20px, 3vw, 44px); border-left: 1px solid #d7d2c9; }
+.desk-guide h2 { font-size: 25px; letter-spacing: -.03em; }
+.desk-guide [data-slot="accordion-trigger"] { padding-block: 10px; }
+.desk-guide > button { padding-left: 0; margin-top: 8px; }
+.report-overview { box-shadow: none; }
+.fix-heading { width: 100%; display: grid; align-items: baseline; grid-template-columns: 8em minmax(0,1fr) auto; gap: 12px; text-align: left; }
+.fix-heading small,.fix-heading > span { color: var(--color-muted-foreground); font-size: 13px; }
+.fix-action { font-size: 16px; margin-bottom: 12px; }
+.fix-evidence { border-left: 2px solid #d7c8b4; padding-left: 14px; display: grid; gap: 10px; }
+.fix-evidence li p { color: var(--color-muted-foreground); }
+@media (max-width: 740px) {
+  .audit-desk { grid-template-columns: minmax(0,1fr); }
+  .desk-guide { border: 0; padding: 0; }
+  .fix-heading { grid-template-columns: minmax(0,1fr) auto; gap: 3px 10px; }
+  .fix-heading small { grid-column: 1 / -1; }
+}
+
 @media (max-width: 740px) {
   .hero { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .hero-break { display: none; }

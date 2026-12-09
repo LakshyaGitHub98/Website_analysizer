@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {ArrowRight, ArrowUpRight, Gauge, Globe2, History, LoaderCircle, ScanLine, SearchCheck, ShieldCheck, Accessibility} from "lucide-react";
+import {ArrowRight, ArrowUpRight, History, LoaderCircle} from "lucide-react";
+import {Accordion, AccordionItem, AccordionTrigger, AccordionContent} from "@/components/ui/accordion";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
@@ -9,6 +10,12 @@ import {AuditReport} from "@/components/report";
 import {api,date,message,sample,type GuestRun,type Report} from "@/lib/sitefolio";
 
 const store="sitefolio.history.v1";
+const scope = [
+  ["SEO","Review the page title, description, headings and canonical URL."],
+  ["Accessibility","Check page language and image alternatives."],
+  ["Performance","Measure response time and HTML size, and check image dimensions."],
+  ["Security","Review HTTPS, mixed content and response headers."],
+] as const;
 function load():GuestRun[]{
   try {const rows=JSON.parse(localStorage.getItem(store)||"[]");return Array.isArray(rows)?rows.filter(r=>r?.token&&r.created>Date.now()-7*86400000):[];}catch{return [];}
 }
@@ -59,27 +66,28 @@ export default function Analyzer(){
     setStatus("Viewing sample report.");
   }
 
-  return <><section className="hero" aria-labelledby="hero-title">
-    <div className="intro">
-      <p className="kicker">Website analyzer</p>
-      <h1 id="hero-title">See what your<br className="hero-break"/> website needs<span>.</span></h1>
-      <p>Audit a public page and get a clear list of what to fix first.</p>
-      <Button variant="ghost" className="sample-link" disabled={busy} onClick={showSample}>Explore sample report <ArrowUpRight/></Button>
-    </div>
-    <Card className="scan-card stack">
-      <div className="scan-icon"><ScanLine aria-hidden="true"/></div>
-      <h2>Analyze a page</h2>
-      <form className="stack" onSubmit={e=>{e.preventDefault();void run(url.trim());}}>
+  return <><section className="audit-desk" aria-labelledby="hero-title">
+    <div className="desk-form">
+      <h1 id="hero-title">Audit a website<span>.</span></h1>
+      <form onSubmit={e=>{e.preventDefault();void run(url.trim());}}>
         <Label htmlFor="url">Website address</Label>
-        <div className="scan-input"><Globe2 aria-hidden="true"/><Input id="url" inputMode="url" autoComplete="url" spellCheck={false} placeholder="https://example.com" required maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)}/></div>
-        <Button disabled={busy} className="scan-submit">{busy?"Running audit…":"Run audit"}{busy?<LoaderCircle className="animate-spin motion-reduce:animate-none"/>:<ArrowRight/>}</Button>
+        <div className="address-line">
+          <Input id="url" inputMode="url" autoComplete="url" spellCheck={false} placeholder="https://example.com" required maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)}/>
+          <Button disabled={busy}>{busy?"Running audit…":"Run audit"}{busy?<LoaderCircle className="animate-spin motion-reduce:animate-none"/>:<ArrowRight/>}</Button>
+        </div>
       </form>
-      <small className={failed?"scan-error":"scan-status"} role={failed?"alert":"status"}>{status}</small>
-    </Card>
-    <ul className="audit-scope" aria-label="Audit categories">
-      <li><SearchCheck/>SEO</li><li><Accessibility/>Accessibility</li>
-      <li><Gauge/>Performance</li><li><ShieldCheck/>Security</li>
-    </ul>
+      <small className={failed?"text-destructive":"muted"} role={failed?"alert":"status"}>{status}</small>
+    </div>
+    <aside className="desk-guide">
+      <h2>What gets checked</h2>
+      <Accordion type="single" collapsible defaultValue="SEO">
+        {scope.map(([name,description])=><AccordionItem key={name} value={name}>
+          <AccordionTrigger>{name}</AccordionTrigger>
+          <AccordionContent>{description}</AccordionContent>
+        </AccordionItem>)}
+      </Accordion>
+      <Button variant="link" disabled={busy} onClick={showSample}>Explore sample report <ArrowUpRight/></Button>
+    </aside>
   </section>
   <div ref={panel} tabIndex={-1} className="outline-none">{view&&<AuditReport key={view.stamp+view.data.url} data={view.data} stamp={view.stamp} sample={!!view.demo} rerun={view.guest?()=>{setUrl(view.data.url);void run(view.data.url);}:undefined}/>}</div>
   <section className="band stack history"><h2>Recent audits</h2>

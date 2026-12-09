@@ -37,7 +37,20 @@ export function AuditReport({data,sample,stamp,rerun}:{data:Report;sample:boolea
   <nav aria-label="Report sections" className="report-nav">
     {sections.map(([id,label])=><Button key={id} variant="ghost" size="sm" asChild><a href={"#"+id}>{label}</a></Button>)}
   </nav>
-  <Card id="report-overview" className="pad stack report-overview"><div className="bar"><div><p className="kicker">Start here</p><h3>{issues.length?`${issues.length} issue${issues.length===1?"":"s"} to review`:"No issues found in scanned pages"}</h3></div><p className="muted">{data.siteSummary?.scanned??1} page{(data.siteSummary?.scanned??1)===1?"":"s"} checked{data.siteSummary?.failed?` · ${data.siteSummary.failed} unavailable`:""}</p></div>{data.siteSummary?.failed?<p>Some pages could not be checked. Review project coverage below before treating this report as complete.</p>:null}<div className="triage-grid">{issues.slice(0,3).map(issue=><div key={issue.id} className="triage-item"><div className="line"><Badge variant="secondary">{issue.priority}</Badge><span className="muted">{issue.group}</span></div><strong>{issue.name}</strong><p>{issue.fix}</p><small className="muted">{issue.pages.length} affected {issue.pages.length===1?"page":"pages"} · {issue.evidence}</small></div>)}</div>{!issues.length&&<p className="muted">This result covers only the checks and pages shown below.</p>}</Card>
+  <Card id="report-overview" className="pad stack report-overview"><div className="bar"><div><p className="kicker">Start here</p><h3>{issues.length?`${issues.length} issue${issues.length===1?"":"s"} to review`:"No issues found in scanned pages"}</h3></div><p className="muted">{data.siteSummary?.scanned??1} page{(data.siteSummary?.scanned??1)===1?"":"s"} checked{data.siteSummary?.failed?` · ${data.siteSummary.failed} unavailable`:""}</p></div>{data.siteSummary?.failed?<p>Some pages could not be checked. Review project coverage below before treating this report as complete.</p>:null}
+    {!!issues.length&&<Accordion type="single" collapsible className="fix-list">
+      {issues.map(issue=><AccordionItem key={issue.id} value={issue.id}>
+        <AccordionTrigger><span className="fix-heading"><small>{issue.priority} priority</small><strong>{issue.name}</strong><span>{issue.pages.length} {issue.pages.length===1?"page":"pages"}</span></span></AccordionTrigger>
+        <AccordionContent><p className="fix-action">{issue.fix}</p>
+          <ul className="fix-evidence">{issue.pages.map(url=>{
+            const page=data.pages?.find(item=>item.url===url && "checks" in item);
+            const evidence=page && "checks" in page ? page.checks.find(check=>check.id===issue.id && !check.passed)?.evidence : issue.evidence;
+            return <li key={url}><strong>{url}</strong><p>{evidence}</p></li>;
+          })}</ul>
+        </AccordionContent>
+      </AccordionItem>)}
+    </Accordion>}
+  </Card>
   <div className="metrics">
     {categories.map(name=>{
       const items=siteChecks.filter(check=>check.group===name);
