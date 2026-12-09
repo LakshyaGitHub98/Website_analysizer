@@ -1,4 +1,4 @@
-"""Account workspaces, project access, verification, scheduling and billing."""
+"""Account workspaces, project access, scheduling and billing."""
 import hashlib
 import hmac
 import json
@@ -28,7 +28,7 @@ def schema(db):
     CREATE TABLE IF NOT EXISTS recovery(user TEXT PRIMARY KEY, digest TEXT);
     CREATE TABLE IF NOT EXISTS attempts(client TEXT, created INTEGER);
     CREATE INDEX IF NOT EXISTS attempts_client ON attempts(client, created);
-    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, owner TEXT, url TEXT, proof TEXT, verified INTEGER DEFAULT 0, cadence INTEGER DEFAULT 0, due INTEGER DEFAULT 0, paths TEXT DEFAULT '[]', lab INTEGER DEFAULT 0, UNIQUE(owner,url));
+    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, owner TEXT, url TEXT, cadence INTEGER DEFAULT 0, due INTEGER DEFAULT 0, paths TEXT DEFAULT '[]', lab INTEGER DEFAULT 0, UNIQUE(owner,url));
     CREATE TABLE IF NOT EXISTS members(project TEXT, user TEXT, PRIMARY KEY(project,user));
     CREATE TABLE IF NOT EXISTS project_runs(audit TEXT PRIMARY KEY, project TEXT, created INTEGER);
     CREATE INDEX IF NOT EXISTS runs_project ON project_runs(project,created);
@@ -115,18 +115,7 @@ def origin(url):
     return f"{u.scheme}://{u.netloc}"
 
 
-def verify(project):
-    site = origin(project["url"])
-    if not site.startswith("https://"):
-        raise Problem(422,"Verification requires an HTTPS site.")
-    page = Page()
-    page.feed(fetch(site+"/",origin=site)[2])
-    return any(m.get("name")=="sitefolio-verification" and m.get("content")==project["proof"] for m in page.head_meta)
-
-
 def project_report(project):
-    if not verify(project):
-        raise ValueError("Ownership tag is missing. Restore the tag and verify the site again.")
     site = origin(project["url"])
     robots = RobotFileParser()
     robots.parse(fetch(site+"/robots.txt", origin=site, plain=True)[2].splitlines())
@@ -162,6 +151,33 @@ def project_report(project):
         raise ValueError(pages[0]["error"])
     result = providers.enrich(dict(usable),project["lab"])
     result["pages"] = pages
+    successful = [page for page in pages if "checks" in page]
+    findings = {}
+    for page in successful:
+        for check in page["checks"]:
+            if not check["passed"]:
+                item = findings.setdefault(check["id"], {
+                    "id": check["id"],
+                    "group": check["group"],
+                    "name": check["name"],
+                    "priority": check["priority"],
+                    "fix": check["fix"],
+                    "pages": [],
+                })
+                item["pages"].append(page["url"])
+    result["siteFindings"] = sorted(
+        findings.values(),
+        key=lambda item: (item["priority"] != "High", -len(item["pages"]), item["name"]),
+    )
+    result["siteSummary"] = {
+        "scanned": len(successful),
+        "failed": len(pages) - len(successful),
+        "issues": len(result["siteFindings"]),
+    }
+    result["actions"] = [
+        {"rule": item["id"], "text": item["fix"], "affected": len(item["pages"])}
+        for item in result["siteFindings"][:3]
+    ]
     result["partial"] = any("error" in p for p in pages) or any(v!="complete" for v in result["modules"].values())
     return result
 
@@ -175,11 +191,9 @@ def find_project(db, uid, pid, owner=False):
 
 def list_projects(db, uid):
     result=[]
-    for row in db.execute("SELECT p.id,p.owner,p.url,p.proof,p.verified,p.cadence,p.due,p.paths,p.lab,p.discover FROM projects p WHERE owner=? OR id IN (SELECT project FROM members WHERE user=?) ORDER BY rowid DESC",(uid,uid)):
+    for row in db.execute("SELECT p.id,p.owner,p.url,p.cadence,p.due,p.paths,p.lab,p.discover FROM projects p WHERE owner=? OR id IN (SELECT project FROM members WHERE user=?) ORDER BY rowid DESC",(uid,uid)):
         p=dict(row)
         p["isOwner"]=p.pop("owner")==uid
-        if not p["isOwner"]:
-            p.pop("proof")
         p["paths"]=json.loads(p["paths"])
         p["watch"]=bool(db.execute("SELECT 1 FROM watches WHERE project=?",(p["id"],)).fetchone())
         p["alerts"]=[dict(a) for a in db.execute("SELECT audit,message FROM alerts WHERE project=? ORDER BY rowid DESC LIMIT 10",(p["id"],))]
@@ -197,8 +211,6 @@ def settings(db, p, body):
     for path in paths:
         if not isinstance(path,str) or not path.startswith("/") or path.startswith("//") or len(path)>512 or target(origin(p["url"])+path)!=origin(p["url"])+path:
             raise Problem(422,"Each additional page must be a URL-encoded path on this site.")
-    if days and not p["verified"]:
-        raise Problem(422,"Verify the project before scheduling audits.")
     lab = body.get("lab") is True
     if lab and not os.getenv("PAGESPEED_KEY"):
         raise Problem(422,"This integration is unavailable.")
@@ -273,24 +285,24 @@ def route(db,handler,path,body,enqueue):
         handler.session_cookie=cookie_header("",0)
     elif action=="projects":
         url=target(body.get("url"))
-        if not url.startswith("https://"):
-            raise Problem(422,"Use an HTTPS URL for a monitored project.")
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT count(*) FROM projects WHERE owner=?",(uid,)).fetchone()[0]>=(20 if user["pro"] else 3):
             raise Problem(429,"Project limit reached.")
         try:
-            db.execute("INSERT INTO projects(id,owner,url,proof) VALUES(?,?,?,?)",(secrets.token_hex(12),uid,url,secrets.token_hex(20)))
+            project_id = secrets.token_hex(12)
+            db.execute(
+                "INSERT INTO projects(id,owner,url,cadence,due,discover) VALUES(?,?,?,?,?,?)",
+                (project_id,uid,url,7*86400,stamp()+7*86400,1),
+            )
+            db.execute("INSERT INTO watches VALUES(?)", (project_id,))
         except sqlite3.IntegrityError:
             raise Problem(409,"This project already exists.")
+        return {"id":project_id}
     elif action in ("checkout","portal"):
         return billing(db,user,action)
     else:
         p=find_project(db,uid,body.get("project",""),owner=True)
-        if action=="verify":
-            if not verify(p):
-                raise Problem(422,"Verification tag was not found on the HTTPS homepage.")
-            db.execute("UPDATE projects SET verified=1 WHERE id=?",(p["id"],))
-        elif action=="settings":
+        if action=="settings":
             settings(db,p,body)
         elif action=="run":
             return enqueue(db,p)

@@ -47,15 +47,16 @@ class WorkspaceTest(unittest.TestCase):
     def test_project_journey(self):
         self.call("register",{"name":"owner","password":"long-test-password"})
         self.call("register",{"name":"viewer","password":"other-test-password"},self.viewer)
-        self.call("projects",{"url":"https://example.com/"})
+        project=self.call("projects",{"url":"https://example.com/"})
         p=self.call("me")["projects"][0]
-        source='<html><head><meta name="sitefolio-verification" content="'+p["proof"]+'"><title>Home</title></head></html>'
+        self.assertEqual(project["id"],p["id"])
+        self.assertEqual(p["cadence"],7*86400)
+        source='<html><head><title>Home</title></head></html>'
         def fixture(url,**kwargs):
             body="User-agent: *\nDisallow: /private" if kwargs.get("plain") else source
             return url,{},body,70,len(body)
         args={"project":p["id"]}
         with patch.object(workspace,"fetch",side_effect=fixture):
-            self.call("verify",args)
             self.call("settings",dict(args,paths=["/public","/private"],days=1,watch=True))
             with server.database() as db:
                 db.execute("UPDATE projects SET due=0")
@@ -71,6 +72,8 @@ class WorkspaceTest(unittest.TestCase):
                 time.sleep(.02)
             self.assertTrue(data["result"]["partial"])
             self.assertEqual(len(data["result"]["pages"]),3)
+            self.assertEqual(data["result"]["siteSummary"]["scanned"],2)
+            self.assertGreater(data["result"]["siteSummary"]["issues"],0)
             self.assertEqual(len(self.call("me")["projects"][0]["alerts"]),1)
             with self.assertRaises(HTTPError):
                 self.api(url,client=self.viewer)
@@ -140,15 +143,15 @@ class WorkspaceTest(unittest.TestCase):
             self.call("recover",{"name":"recoverable","password":"third-test-password","code":recovery})
         self.call("login",{"name":"recoverable","password":"new-test-password"})
 
-    def test_discovery_stays_on_verified_origin_and_page_limit(self):
-        project={"url":"https://example.com/","proof":"proof","paths":"[]","lab":0,"discover":1,"pro":0}
+    def test_discovery_stays_on_public_origin_and_page_limit(self):
+        project={"url":"https://example.com/","paths":"[]","lab":0,"discover":1,"pro":0}
         fetched=[]
         def fixture(url,**kwargs):
             fetched.append(url)
             if kwargs.get("plain"):
                 return url,{},"User-agent: *\nDisallow: /private",1,0
             links='<a href="/work">Work</a><a href="/private">Private</a><a href="http://127.0.0.1">Internal</a><a href="/contact">Contact</a>'
-            head='<head><meta name="sitefolio-verification" content="proof"></head>'
+            head='<head><title>Home</title></head>'
             html='<html>'+head+links+'</html>'
             return url,{},html,1,len(html)
         with patch.object(workspace,"fetch",side_effect=fixture):

@@ -22,9 +22,7 @@ def main():
         thread.start()
         base="http://127.0.0.1:"+str(app.effective_port)
         def page_fixture(url,**kwargs):
-            with server.database() as db:
-                proof=db.execute("SELECT proof FROM projects LIMIT 1").fetchone()
-            html='<html lang="en"><head><title>Studio test</title><meta name="sitefolio-verification" content="'+(proof[0] if proof else "")+'"></head></html>'
+            html='<html lang="en"><head><title>Studio test</title></head></html>'
             return url,{},"" if kwargs.get("plain") else html,40,len(html)
         try:
             with patch.object(workspace,"fetch",side_effect=page_fixture),patch.object(server,"fetch",side_effect=page_fixture),sync_playwright() as pw:
@@ -44,10 +42,10 @@ def main():
                 page.get_by_label("Username",exact=True).fill("designer")
                 page.get_by_label("Password").fill("test-only-password")
                 page.get_by_role("button",name="Create account",exact=True).click()
-                page.get_by_label("Add a monitored site").fill("https://example.com")
-                page.get_by_role("button",name="Add project").click()
-                page.get_by_role("button",name="Verify ownership").click()
-                expect(page.get_by_text("Ownership verified.",exact=True)).to_be_visible()
+                page.get_by_label("Add a site to monitor").fill("https://example.com")
+                page.get_by_role("button",name="Add & scan").click()
+                expect(page.get_by_role("heading",name="Site overview")).to_be_visible()
+                page.get_by_role("link",name="Workspace").click()
                 page.get_by_text("Monitoring settings",exact=True).click()
                 page.get_by_label("Frequency").select_option("7")
                 page.get_by_label("Additional paths").fill("/work")
@@ -61,7 +59,7 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert not errors, errors
                 browser.close()
-                print("PASS: desktop guest audit, filter, export, account, verification, schedule and mobile multi-page report.")
+                print("PASS: desktop guest audit, filter, export, account, one-step project scan, schedule and mobile multi-page report.")
         finally:
             app.close()
             thread.join(timeout=2)

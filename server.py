@@ -89,8 +89,8 @@ def enqueue_project(db, project, scheduled=False):
         db.execute("BEGIN IMMEDIATE")
     project = workspace.find_project(db,project["owner"],project["id"],owner=True)
     now = int(time.time())
-    if not project["verified"] or scheduled and (not project["cadence"] or project["due"]>now):
-        raise workspace.Problem(409,"Verify the site or check the schedule.")
+    if scheduled and (not project["cadence"] or project["due"]>now):
+        raise workspace.Problem(409,"This project is not due for a scheduled audit.")
     if not project["pro"]:
         eligible = db.execute("SELECT id FROM projects WHERE owner=? ORDER BY rowid LIMIT 3",(project["owner"],)).fetchall()
         if project["id"] not in {p[0] for p in eligible}:
@@ -122,7 +122,7 @@ def tick():
     with database() as db:
         prune(db)
         db.commit()
-        projects=db.execute("SELECT * FROM projects WHERE verified=1 AND cadence>0 AND due<=? ORDER BY due",(time.time(),)).fetchall()
+        projects=db.execute("SELECT * FROM projects WHERE cadence>0 AND due<=? ORDER BY due",(time.time(),)).fetchall()
         for project in projects:
             try:
                 enqueue_project(db,project,scheduled=True)

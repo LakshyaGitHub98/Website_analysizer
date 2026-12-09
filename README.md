@@ -1,6 +1,6 @@
 # Sitefolio · Website Analyzer
 
-Sitefolio turns a public URL into evidence-backed fixes. A guest can audit a page immediately. A site owner can create a private project, verify an HTTPS site, schedule recurring audits and give teammates read access.
+Sitefolio turns a public URL into evidence-backed fixes. A guest can audit a page immediately. A user can save a public site as a project, start its first audit immediately, schedule recurring audits and give teammates read access.
 
 ## Start
 
@@ -18,11 +18,10 @@ Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:
 
 ## First project
 
-1. Create an account in Workspace. Add the HTTPS URL for the primary page.
-2. Copy the generated verification meta tag into the **head of the site's HTTPS homepage**. The homepage and project must use the same origin. Keep the tag published and select **Verify ownership**.
-3. In **Monitoring settings**, enter additional URL-encoded paths or enable limited internal-link discovery, select manual, daily or weekly runs and optionally enable in-app alerts. Save.
-4. Select **Run project audit**. Open a finding to see the underlying observation and suggested fix. Inspect coverage for each page, expand failed checks, or export JSON.
-5. Rerun after a fix. Comparable primary-page reports show newly failing and resolved rules. Alerts for regressions, partial results and failures appear on the project card when enabled. Add an existing username under **Project access** to share read-only access. Revoke access from the same panel.
+1. Create an account in Workspace. Add a public HTTP(S) URL. The first audit starts immediately, with weekly monitoring and limited internal-link discovery enabled.
+2. Review the site overview, prioritized fixes, affected pages and detailed evidence. Export the report as JSON when needed.
+3. In **Monitoring settings**, choose manual, daily or weekly runs, change internal-link discovery, add URL-encoded paths and manage in-app alerts.
+4. Rerun after a fix. Comparable reports show newly failing and resolved rules. Add an existing username under **Project access** to share read-only access, then revoke it from the same panel if needed.
 
 Guest credentials live in the submitting browser. Guest reports expire after seven days. Workspace reports are accessible across signed-in devices for 90 days. Usernames are case-insensitive. Sessions expire after seven days. Account creation shows a one-time recovery code. Save it to reset the password later.
 
@@ -38,7 +37,7 @@ Guests can submit 15 audits per source IP per rolling hour. A running project au
 
 The HTML worker evaluates titles, descriptions, canonical links, headings, image alternatives, language, mobile viewport, response-header latency, uncompressed HTML size, image dimensions, HTTPS, mixed content, cookie transport flags, CSP presence and content-type protection. Technology markers include their evidence. The default report shows observed pass counts and reviewed actions. Results concern the requested pages and the checks that ran.
 
-Project audits recheck ownership before every run, enforce same-origin navigation and honor robots rules when fetching the configured content pages. The first successful page provides the summary when the primary page fails. Coverage identifies individual failures. The browser measurements below are optional.
+Project audits enforce same-origin navigation and honor robots rules when fetching configured or discovered pages. The first successful page provides the summary when the primary page fails. Coverage identifies individual failures. The browser measurements below are optional.
 
 ## Optional providers
 
@@ -72,9 +71,9 @@ python production.py
 
 `HOST`, `PORT` and `AUDIT_DB` configure binding and storage. Check `GET /healthz` for application/database readiness. Preserve the database before upgrades. Restore it to the same path to recover accounts, schedules and history. The service adds missing workspace tables alongside existing guest audits. Interrupted queued or running jobs become failed on restart. The scheduler resumes persisted schedules; manual runs can be retried.
 
-## API and verification
+## API and tests
 
-Submit `POST /api/audits` with JSON `{"url":"https://example.com"}`. HTTP 202 returns an audit ID and guest token. Poll `GET /api/audits/{id}` with `Authorization: Bearer <token>`. Project reports use the session cookie and membership checks. JSON workspace endpoints under `/api/workspace/` implement register, login, logout, projects, verify, settings, run, share, unshare, archive, checkout and portal. `GET /api/workspace/me` returns accessible projects and recent runs.
+Submit `POST /api/audits` with JSON `{"url":"https://example.com"}`. HTTP 202 returns an audit ID and guest token. Poll `GET /api/audits/{id}` with `Authorization: Bearer <token>`. Project reports use the session cookie and membership checks. JSON workspace endpoints under `/api/workspace/` implement register, login, logout, projects, settings, run, share, unshare, archive, checkout and portal. `GET /api/workspace/me` returns accessible projects and recent runs.
 
 ```sh
 python -m unittest discover -s tests
