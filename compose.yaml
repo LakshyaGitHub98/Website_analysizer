@@ -6,12 +6,33 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - reports:/data
+      - browser_jobs:/browser_jobs
     environment:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
       PAGESPEED_KEY: ${PAGESPEED_KEY:-}
+      BROWSER_JOBS_DIR: /browser_jobs
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_PRICE_ID: ${STRIPE_PRICE_ID:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 1gb
+    mem_limit: 1g
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=256m,uid=10001,gid=10001
+    volumes:
+      - browser_jobs:/browser_jobs
 volumes:
   reports:
+  browser_jobs:

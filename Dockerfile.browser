@@ -1,0 +1,7 @@
+FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
+RUN pip install --no-cache-dir playwright==1.64.1 && useradd --system --uid 10001 --create-home sitefolio && mkdir /browser_jobs && chown sitefolio:sitefolio /browser_jobs
+WORKDIR /worker
+COPY browser_worker.py ./
+USER sitefolio
+ENV BROWSER_JOBS_DIR=/browser_jobs HOME=/tmp XDG_CACHE_HOME=/tmp/.cache PYTHONUNBUFFERED=1
+CMD ["python", "browser_worker.py"]

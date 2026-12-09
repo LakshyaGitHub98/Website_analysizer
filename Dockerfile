@@ -9,8 +9,8 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && useradd --system --uid 10001 sitefolio && mkdir /data && chown sitefolio /data
-COPY analyzer.py providers.py technology.py server.py workspace.py production.py ./
+RUN pip install --no-cache-dir -r requirements.txt && useradd --system --uid 10001 sitefolio && mkdir /data /browser_jobs && chown sitefolio /data /browser_jobs
+COPY analyzer.py providers.py technology.py browser_audit.py server.py workspace.py production.py ./
 COPY --from=ui /src/out ./frontend/out
 USER sitefolio
 ENV HOST=0.0.0.0 PORT=8000 AUDIT_DB=/data/reports.sqlite3 PYTHONUNBUFFERED=1

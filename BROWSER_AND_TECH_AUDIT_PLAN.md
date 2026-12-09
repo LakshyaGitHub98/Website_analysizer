@@ -6,7 +6,7 @@ This plan extends Sitefolio's current public-page audit. The product should answ
 
 The HTML scanner checks a limited number of public pages and returns evidence-backed SEO, accessibility, performance and security findings. A configured Google PageSpeed Insights key adds a mobile Lighthouse run for the primary page, including category scores, available lab metrics, field-data categories and the largest opportunities. Public HTML and headers identify a small set of technologies. Exact npm package versions visible in script filenames are queried against OSV. The report shows the query status, matched advisory, source, publication date and listed fixed versions. A missing version appears as unknown. Provider failure appears as unavailable.
 
-Browser execution with Playwright is the next infrastructure phase. It must run on a separately isolated worker before Sitefolio accepts arbitrary public URLs in a browser.
+The current Playwright companion renders only the already validated HTML snapshot. It runs in a separate container with no network or database access and returns rendered DOM checks, JavaScript errors and blocked-resource coverage. External scripts and styles are deliberately blocked. Live-resource browser audits remain a later phase requiring a controlled egress gateway.
 
 ## What the report should show
 

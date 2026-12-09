@@ -3,6 +3,9 @@
 !analyzer.py
 !providers.py
 !technology.py
+!browser_audit.py
+!browser_worker.py
+!Dockerfile.browser
 !server.py
 !workspace.py
 !production.py

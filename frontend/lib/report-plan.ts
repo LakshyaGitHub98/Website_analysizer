@@ -34,6 +34,12 @@ export function fixPlanMarkdown(report:Report, stamp:string) {
   issues.forEach((issue,index)=>{
     lines.push(`## ${index+1}. ${clean(issue.name)} (${clean(issue.priority)})`,"",`Category: ${clean(issue.group)}`,`Evidence: ${clean(issue.evidence)}`,`Action: ${clean(issue.fix)}`,`Affected pages: ${issue.pages.length}`, ...issue.pages.map(url=>`- ${clean(url)}`),"");
   });
+  if (report.browser?.checks?.length) {
+    lines.push(`## Playwright mobile snapshot (${clean(report.browser.status)})`,"",clean(report.browser.scope||""),"");
+    if (report.browser.blockedRequests) lines.push(`${report.browser.blockedRequests} external requests were blocked; findings may be incomplete.`,"");
+    for (const check of report.browser.checks.filter(item=>!item.passed)) lines.push(`- ${clean(check.name)}: ${clean(check.evidence)} Action: ${clean(check.fix)}`);
+    lines.push("");
+  }
   if (report.advisories?.items.length) {
     lines.push("## Technology advisories","");
     for (const item of report.advisories.items) lines.push(`- ${clean(item.technology)} ${clean(item.version)}: ${clean(item.id)} — ${item.source}`);

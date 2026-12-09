@@ -1,7 +1,7 @@
 export type Check = {id:string; group:string; name:string; passed:boolean; priority:string; evidence:string; fix:string};
 export type PageResult = {url:string; title:string; checks:Check[]; version:string; signals:[string,string][]};
 export type Report = PageResult & {
-  actions?: {rule:string;text:string}[]; partial?:boolean; modules?:{lab?:string};
+  actions?: {rule:string;text:string}[]; partial?:boolean; modules?:{lab?:string;browser?:string};
   pages?:(PageResult | {url:string;error:string})[]; lab?:Record<string,string>;
   labScores?:Record<string,number>; regressions?:string[]; resolved?:string[];
   field?:Record<string,string>; fieldScope?:string; labFindings?:{name:string;evidence:string}[];
@@ -10,6 +10,7 @@ export type Report = PageResult & {
   technologies?:{name:string;version:string|null;evidence:string;confidence:string;package:string|null;ecosystem:string|null}[];
   advisories?:{checkedAt:string;status:string;items:{id:string;technology:string;version:string;summary:string;published:string|null;recent:boolean;fixedVersions:string[];source:string}[];coverage:{name:string;version:string|null;status:string}[]};
   lighthouse?:{requestedUrl:string;finalUrl:string;analyzedAt:string;version:string;strategy:string;opportunities:{id:string;name:string;savingsMs:number;display:string}[]};
+  browser?:{status:string;reason?:string;scope?:string;signals?:{title:string;controls:number;unlabelled:number;images:number;missingAlt:number;h1:number;horizontalOverflow:boolean;viewport:number;documentWidth:number;renderedTextLength:number};checks?:{id:string;name:string;passed:boolean;evidence:string;fix:string}[];errors?:string[];blockedRequests?:number;blockedExamples?:string[]};
 };
 export type GuestRun = {id:string; url:string; created:number; token?:string; finalUrl?:string; version?:string; outcomes?:Record<string,boolean>};
 export type Project = {id:string;url:string;isOwner:boolean;cadence:number;due:number;paths:string[];lab:number;discover:number;watch:boolean;members:string[];alerts:{audit:string;message:string}[];runs:{id:string;created:number;state:string}[]};

@@ -39,7 +39,7 @@ The HTML worker evaluates titles, descriptions, canonical links, headings, image
 
 The report lists public technology evidence from the primary page. Exact jQuery, Bootstrap and Lodash versions found in script filenames are checked against OSV's npm advisories. Framework or server versions without a supported package mapping remain visible with an explicit coverage status. Matched advisories link to OSV and show their publication date and fixed versions when supplied. Confirm the actual installed package before acting on a public fingerprint. OSV receives package names and versions, not the scanned URL.
 
-Project audits enforce same-origin navigation and honor robots rules when fetching configured or discovered pages. The first successful page provides the summary when the primary page fails. Coverage identifies individual failures. The browser measurements below are optional.
+Project audits enforce same-origin navigation and honor robots rules when fetching configured or discovered pages. The first successful page provides the summary when the primary page fails. Coverage identifies individual failures. The Playwright companion renders the primary page's validated HTML at a 390 px viewport and checks rendered labels, image alternatives, H1 count and horizontal overflow. It records JavaScript errors. External requests are blocked, so a page that needs external scripts or styles gets a partial browser result, never a claim of full browser coverage.
 
 ## Optional providers
 
@@ -54,7 +54,7 @@ Register **POST /api/stripe/webhook** in Stripe for customer.subscription.create
 
 Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed), [Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create).
 
-The [browser and technology audit plan](BROWSER_AND_TECH_AUDIT_PLAN.md) specifies full Lighthouse presentation, an isolated Playwright worker, wider technology coverage, advisory confidence rules and release gates. Playwright currently runs the application's browser acceptance tests.
+The [browser and technology audit plan](BROWSER_AND_TECH_AUDIT_PLAN.md) specifies the later live-resource browser phase, local Lighthouse worker, wider technology coverage, advisory confidence rules and release gates.
 
 ## Deployment
 
@@ -64,7 +64,7 @@ Use one always-on instance with a persistent database volume. The Docker image r
 docker compose up -d --build
 ```
 
-Compose exposes loopback port 8000 and stores the SQLite database in the reports volume. Terminate HTTPS on your host or reverse proxy, set `PUBLIC_ORIGIN` to the public HTTPS origin and forward requests to the service. Restrict worker egress to the public web at the network layer. Never expose the database volume through the web server. A shared reverse-proxy IP shares the guest rate limit by default. If the proxy overwrites X-Forwarded-For and is the only trusted upstream, set `TRUSTED_PROXY` to its exact address.
+Compose exposes loopback port 8000, stores SQLite in the reports volume and runs Playwright in a separate browser container with no network, database volume or app credentials. The app and browser share only a bounded snapshot-job volume. Terminate HTTPS on your host or reverse proxy, set `PUBLIC_ORIGIN` to the public HTTPS origin and forward requests to the service. Restrict app egress to the public web at the network layer. Never expose the database volume through the web server. A shared reverse-proxy IP shares the guest rate limit by default. If the proxy overwrites X-Forwarded-For and is the only trusted upstream, set `TRUSTED_PROXY` to its exact address.
 
 Without Docker, install the pinned production dependency and run the same application:
 
@@ -73,7 +73,7 @@ python -m pip install -r requirements.txt
 python production.py
 ```
 
-`HOST`, `PORT` and `AUDIT_DB` configure binding and storage. Check `GET /healthz` for application/database readiness. Preserve the database before upgrades. Restore it to the same path to recover accounts, schedules and history. The service adds missing workspace tables alongside existing guest audits. Interrupted queued or running jobs become failed on restart. The scheduler resumes persisted schedules; manual runs can be retried.
+`HOST`, `PORT` and `AUDIT_DB` configure binding and storage. `BROWSER_JOBS_DIR` enables the optional browser bridge outside Compose, but it must point to a shared directory with a separately isolated worker. If unset or the worker is unavailable, the report says so and keeps the HTML audit. Check `GET /healthz` for application/database readiness. Preserve the database before upgrades. Restore it to the same path to recover accounts, schedules and history. The service adds missing workspace tables alongside existing guest audits. Interrupted queued or running jobs become failed on restart. The scheduler resumes persisted schedules; manual runs can be retried.
 
 ## API and tests
 
@@ -85,6 +85,6 @@ cd frontend
 npm run typecheck
 ```
 
-The browser acceptance test uses a temporary database, the production server and a controlled page fixture. It exercises an actual desktop and mobile-sized Chromium session. Install Playwright, Waitress and Chrome, then run `python tests/browser_journey.py`. CI installs Chromium and sets `BROWSER_CHANNEL=chromium`. Provider tests use signed webhook fixtures and mocked external responses.
+The browser acceptance test uses a temporary database, the production server and a controlled page fixture. It exercises an actual desktop and mobile-sized Chromium session. Install Playwright, Waitress and Chrome, then run `python tests/browser_journey.py` and `python tests/browser_worker_journey.py`. CI installs Chromium and sets `BROWSER_CHANNEL=chromium`. Provider tests use signed webhook fixtures and mocked external responses.
 
 The [original product blueprint](Website%20Analyzer%20Blueprint.html) records the long-term architecture and release criteria. This release uses a single-process worker pool and SQLite. Horizontal scaling, live provider configuration and horizontal scaling require deployment setup.

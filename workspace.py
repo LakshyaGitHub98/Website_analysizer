@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urljoin
 from urllib.robotparser import RobotFileParser
 
 from analyzer import AGENT, Page, analyze, fetch, target
+import browser_audit
 import providers
 
 
@@ -122,12 +123,15 @@ def project_report(project):
     urls = list(dict.fromkeys([project["url"]] + [site+p for p in json.loads(project["paths"])]))
     limit = 10 if project["pro"] else 3
     pages = []
+    browser_snapshot = None
     for url in urls:
         try:
             if not robots.can_fetch(AGENT,url):
                 raise ValueError("Disallowed by robots.txt.")
             # Check policy on every redirect before opening the next destination.
             snapshot = fetch(url,origin=site,allowed=robots.can_fetch)
+            if browser_snapshot is None:
+                browser_snapshot = (snapshot[0], snapshot[2])
             pages.append(analyze(*snapshot))
             if project["discover"] and len(urls) < limit:
                 document = Page()
@@ -150,6 +154,9 @@ def project_report(project):
     if not usable:
         raise ValueError(pages[0]["error"])
     result = providers.enrich(dict(usable),project["lab"])
+    if browser_snapshot and os.getenv("BROWSER_JOBS_DIR"):
+        result["browser"] = browser_audit.run(*browser_snapshot)
+        result["modules"]["browser"] = result["browser"]["status"]
     result["pages"] = pages
     successful = [page for page in pages if "checks" in page]
     findings = {}

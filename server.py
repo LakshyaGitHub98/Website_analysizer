@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from analyzer import analyze, fetch, target
+import browser_audit
 import providers
 import workspace
 
@@ -150,6 +151,9 @@ def work(key, url, project=None):
             data = fetch(url)
             update(key, "analyzing")
             result=providers.enrich(analyze(*data))
+            if os.getenv("BROWSER_JOBS_DIR"):
+                result["browser"] = browser_audit.run(data[0], data[2])
+                result["modules"]["browser"] = result["browser"]["status"]
         update(key, "complete", result)
     except ValueError as exc:
         update(key, "failed", {"error": str(exc)[:200]})

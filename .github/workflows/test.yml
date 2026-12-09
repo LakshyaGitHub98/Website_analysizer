@@ -23,7 +23,11 @@ jobs:
       - run: python tests/browser_journey.py
         env:
           BROWSER_CHANNEL: chromium
+      - run: python tests/browser_worker_journey.py
+        env:
+          BROWSER_CHANNEL: chromium
       - run: docker build -t sitefolio:test .
+      - run: docker compose config --quiet && docker build -f Dockerfile.browser -t sitefolio-browser:test .
       - run: |
           docker run -d --name sitefolio -p 127.0.0.1:8000:8000 sitefolio:test
           for attempt in $(seq 1 30); do
