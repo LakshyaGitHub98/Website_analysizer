@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {ArrowUpRight, History} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Gauge, Globe2, History, LoaderCircle, ScanLine, SearchCheck, ShieldCheck, Accessibility} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
@@ -15,6 +15,7 @@ function load():GuestRun[]{
 export default function Analyzer(){
   const [url,setUrl]=useState(""),[recent,setRecent]=useState<GuestRun[]>([]),[status,setStatus]=useState("Single page · No account required"),[busy,setBusy]=useState(false);
   const [view,setView]=useState<{data:Report;stamp:string;demo?:boolean;guest?:boolean}|null>(null);
+  const [failed,setFailed]=useState(false);
   const generation=useRef(0),panel=useRef<HTMLDivElement>(null);
   function remember(row:GuestRun){
     const rows=[row,...load().filter(r=>r.id!==row.id)].sort((a,b)=>b.created-a.created).slice(0,50);
@@ -40,20 +41,47 @@ export default function Analyzer(){
     }
   }
   async function run(input:string|GuestRun){
-    const session=++generation.current;setBusy(true);setView(null);setStatus("Opening audit…");
+    const session=++generation.current;setBusy(true);setFailed(false);setView(null);setStatus("Opening audit…");
     try{
       let row:GuestRun;
       if(typeof input==="string"){const job=await api<{id:string;token:string}>("/api/audits",{url:input});row={...job,url:input,created:Date.now()};remember(row);}
       else row=input;
       await read(row,session);
-    }catch(e){if(session===generation.current)setStatus(message(e));}
+    }catch(e){if(session===generation.current){setStatus(message(e));setFailed(true);}}
     finally{if(session===generation.current)setBusy(false);}
   }
   useEffect(()=>{setRecent(load());const id=new URLSearchParams(location.search).get("report");if(id&&/^[a-f0-9]{32}$/.test(id))void run({id,url:"",created:0});return()=>{generation.current++};},[]);
   useEffect(()=>{if(view)panel.current?.focus();},[view]);
-  return <><section className="hero"><div className="intro"><div className="kicker">Website analyzer</div><h1>See what your website needs.</h1><p>Check search visibility, accessibility, performance and security. See the evidence behind each fix.</p></div>
-  <Card className="scan-card stack"><h2>Analyze a page</h2><form className="stack" onSubmit={e=>{e.preventDefault();void run(url.trim());}}><Label htmlFor="url">Website address</Label><Input id="url" inputMode="url" autoComplete="url" placeholder="https://example.com" required maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)}/><Button disabled={busy}>{busy?"Running audit…":"Run audit"}<ArrowUpRight/></Button></form><small role="status">{status}</small></Card></section>
+
+  function showSample(){
+    setFailed(false);
+    setView({data:sample,stamp:"Illustrative data",demo:true});
+    setStatus("Viewing sample report.");
+  }
+
+  return <><section className="hero" aria-labelledby="hero-title">
+    <div className="intro">
+      <p className="kicker">Website analyzer</p>
+      <h1 id="hero-title">See what your<br className="hero-break"/> website needs<span>.</span></h1>
+      <p>Audit a public page and get a clear list of what to fix first.</p>
+      <Button variant="ghost" className="sample-link" disabled={busy} onClick={showSample}>Explore sample report <ArrowUpRight/></Button>
+    </div>
+    <Card className="scan-card stack">
+      <div className="scan-icon"><ScanLine aria-hidden="true"/></div>
+      <h2>Analyze a page</h2>
+      <form className="stack" onSubmit={e=>{e.preventDefault();void run(url.trim());}}>
+        <Label htmlFor="url">Website address</Label>
+        <div className="scan-input"><Globe2 aria-hidden="true"/><Input id="url" inputMode="url" autoComplete="url" spellCheck={false} placeholder="https://example.com" required maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)}/></div>
+        <Button disabled={busy} className="scan-submit">{busy?"Running audit…":"Run audit"}{busy?<LoaderCircle className="animate-spin motion-reduce:animate-none"/>:<ArrowRight/>}</Button>
+      </form>
+      <small className={failed?"scan-error":"scan-status"} role={failed?"alert":"status"}>{status}</small>
+    </Card>
+    <ul className="audit-scope" aria-label="Audit categories">
+      <li><SearchCheck/>SEO</li><li><Accessibility/>Accessibility</li>
+      <li><Gauge/>Performance</li><li><ShieldCheck/>Security</li>
+    </ul>
+  </section>
   <div ref={panel} tabIndex={-1} className="outline-none">{view&&<AuditReport key={view.stamp+view.data.url} data={view.data} stamp={view.stamp} sample={!!view.demo} rerun={view.guest?()=>{setUrl(view.data.url);void run(view.data.url);}:undefined}/>}</div>
-  <section className="band stack"><div className="bar"><h2>Recent audits</h2><Button variant="outline" disabled={busy} onClick={()=>{setView({data:sample,stamp:"Illustrative data",demo:true});setStatus("Viewing sample report.");}}>Explore sample report <ArrowUpRight/></Button></div>
-  {recent.length?recent.map(row=><Button key={row.id} disabled={busy} variant="outline" className="justify-between h-auto whitespace-normal py-3 break" onClick={()=>void run(row)}><span>{row.url}</span><small>{date(row.created)}</small></Button>):<Card className="pad line flex-row"><History/><p>Your first audit will appear here. Guest reports stay available for seven days.</p></Card>}</section></>;
+  <section className="band stack history"><h2>Recent audits</h2>
+  {recent.length?recent.map(row=><Button key={row.id} disabled={busy} variant="outline" className="history-row break" onClick={()=>void run(row)}><span>{row.url}</span><small>{date(row.created)}</small><ArrowUpRight aria-hidden="true"/></Button>):<Card className="history-empty"><History aria-hidden="true"/><p>Your first audit will appear here. Guest reports stay available for seven days.</p></Card>}</section></>;
 }
