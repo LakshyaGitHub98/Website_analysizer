@@ -19,7 +19,7 @@ Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:
 ## First project
 
 1. Create an account in Workspace. Add a public HTTP(S) URL. The first audit starts immediately, with weekly monitoring and limited internal-link discovery enabled.
-2. Review the site overview, prioritized fixes, affected pages and detailed evidence. Export the report as JSON when needed.
+2. Review the top three fixes, affected pages and detailed evidence. Filter page checks by status, category or search term. Download a Markdown fix plan for the team, or export the complete report as JSON.
 3. In **Monitoring settings**, choose manual, daily or weekly runs, change internal-link discovery, add URL-encoded paths and manage in-app alerts.
 4. Rerun after a fix. Comparable reports show newly failing and resolved rules. Add an existing username under **Project access** to share read-only access, then revoke it from the same panel if needed.
 
