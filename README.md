@@ -2,6 +2,8 @@
 
 Sitefolio turns a public URL into evidence-backed fixes. A guest can audit a page immediately. A user can save a public site as a project, start its first audit immediately, schedule recurring audits and give teammates read access.
 
+The [SaaS roadmap](SAAS_ROADMAP.md) covers private staging, beta, workspaces, billing and public launch.
+
 ## Start
 
 Requires Python 3.10+ and Node.js 22. From the repository root:
