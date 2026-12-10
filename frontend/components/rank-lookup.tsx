@@ -24,8 +24,9 @@ type RankResult = {
   location: string;
   pagesChecked: number;
   resultsChecked: number;
-  firstResults: {url: string; title: string}[];
-  match: {position: number; page: number; url: string; title: string} | null;
+  domainsChecked: number;
+  firstResults: {url: string | null; title: string}[];
+  match: {position: number; page: number; url: string | null; title: string} | null;
 };
 
 export function RankLookup({url}: {url: string}) {
@@ -37,6 +38,7 @@ export function RankLookup({url}: {url: string}) {
   const [result, setResult] = useState<RankResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const incomplete = result && result.domainsChecked < result.resultsChecked;
 
   async function checkRank(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,13 +102,16 @@ export function RankLookup({url}: {url: string}) {
     {error && <Alert role="alert" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
     {result && <Alert role="status" className="whitespace-normal break-words">
       <AlertTitle className="text-base">
-        {result.match ? `Organic position #${result.match.position} · ${engines[result.engine]} page ${result.match.page}` : `Website not found in the ${engines[result.engine]} results checked`}
+        {result.match ? `Organic position #${result.match.position} · ${engines[result.engine]} page ${result.match.page}` : incomplete ? "Ranking could not be confirmed" : `Website not found in the ${engines[result.engine]} results checked`}
       </AlertTitle>
       <AlertDescription>
         <p>{[result.domain, `“${result.keyword}”`, engines[result.engine], result.location || countries[result.country], result.device].filter(Boolean).join(" · ")}</p>
-        {result.match ? <a className="inline-flex max-w-full items-start gap-1 underline" href={result.match.url} target="_blank" rel="noopener noreferrer">
+        {result.match ? (result.match.url ? <a className="inline-flex max-w-full items-start gap-1 underline" href={result.match.url} target="_blank" rel="noopener noreferrer">
           <span className="min-w-0 break-all">{result.match.url}</span><ArrowUpRight className="size-4 shrink-0"/>
-        </a> : <p>SerpApi returned {result.resultsChecked} organic results across {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}. Your browser can show a different order based on its location and settings.</p>}
+        </a> : <p>{result.match.title}. The provider supplied the domain without a full page URL.</p>) : <>
+          <p>SerpApi returned {result.resultsChecked} organic results across {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}. Your browser can show a different order based on its location and settings.</p>
+          {incomplete && <p>Only {result.domainsChecked} results included a readable destination domain.</p>}
+        </>}
       </AlertDescription>
     </Alert>}
     {result && !result.match && !!result.firstResults?.length && <Accordion type="single" collapsible>
@@ -115,7 +120,7 @@ export function RankLookup({url}: {url: string}) {
         <AccordionContent>
           <ol className="list-decimal space-y-2 pl-5">
             {result.firstResults.map(({url, title}, index) => <li key={`${url}-${index}`}>
-              <a href={url} target="_blank" rel="noopener noreferrer" className="break-words underline">{title}</a>
+              {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="break-words underline">{title}</a> : title}
             </li>)}
           </ol>
         </AccordionContent>

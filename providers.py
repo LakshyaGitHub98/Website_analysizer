@@ -50,6 +50,29 @@ def allow_rank(client):
         return True
 
 
+def rank_target(row):
+    for field in ("link", "url", "displayed_link", "display_url", "domain"):
+        value = row.get(field)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        value = value.strip()
+        displayed = field in ("displayed_link", "display_url", "domain")
+        if displayed:
+            value = re.split(r"\s+[›»>]\s*", value, maxsplit=1)[0]
+        if "\\" in value or any(char.isspace() or ord(char) < 32 for char in value):
+            continue
+        if value.startswith("//"):
+            value = "https:" + value
+        if "://" not in value:
+            value = "https://" + value
+        try:
+            host = rank_host(value)
+        except ValueError:
+            continue
+        return host, None if displayed else value
+    return "", None
+
+
 def search_rank(host, keyword, country, device, key, *, engine="google", location=""):
     position = 0
     start = 0
@@ -64,7 +87,7 @@ def search_rank(host, keyword, country, device, key, *, engine="google", locatio
         params["location"] = ",".join(part.strip() for part in location.split(","))
     result = dict(domain=host, keyword=keyword, country=country, device=device if google else None,
                   engine=engine, location=location,
-                  pagesChecked=0, resultsChecked=0, firstResults=[], match=None)
+                  pagesChecked=0, resultsChecked=0, domainsChecked=0, firstResults=[], match=None)
     for page in range(1, 4):
         params[offset_param] = start
         data = request("https://serpapi.com/search.json?" + urlencode(params), timeout=8)
@@ -74,13 +97,11 @@ def search_rank(host, keyword, country, device, key, *, engine="google", locatio
         result["pagesChecked"] = page
         for row in rows:
             position += 1
-            link = row.get("link", "")
-            try:
-                candidate = rank_host(link) if link.startswith(("https://", "http://")) else ""
-            except ValueError:
-                continue
-            if candidate and page == 1 and len(result["firstResults"]) < 5:
-                result["firstResults"].append(dict(url=link, title=row.get("title") or candidate))
+            candidate, link = rank_target(row)
+            if candidate:
+                result["domainsChecked"] += 1
+            if page == 1 and len(result["firstResults"]) < 5:
+                result["firstResults"].append(dict(url=link, title=row.get("title") or candidate or "Untitled result"))
             if candidate == host or candidate.endswith("." + host):
                 brave_position = row.get("position")
                 rank = brave_position if not google and type(brave_position) is int and brave_position > 0 else position

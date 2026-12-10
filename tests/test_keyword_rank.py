@@ -60,3 +60,12 @@ class KeywordRankTests(unittest.TestCase):
         self.assertEqual(params["location"], ["Kanpur,Uttar Pradesh,India"])
         self.assertEqual(params["offset"], ["1"])
         self.assertNotIn("device", params)
+
+    def test_brave_displayed_domain_without_destination_link(self):
+        page = search_page([])
+        page["organic_results"] = [{"displayed_link": "thekanpur78.in › food", "position": 1}]
+        with patch.object(providers, "request", return_value=page):
+            result = providers.search_rank("thekanpur78.in", "kanpur 78", "in", None, "test-key", engine="brave")
+        self.assertEqual(result["domainsChecked"], 1)
+        self.assertEqual(result["match"]["position"], 1)
+        self.assertIsNone(result["match"]["url"])
