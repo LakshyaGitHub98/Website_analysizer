@@ -2,6 +2,7 @@
 !requirements.txt
 !analyzer.py
 !providers.py
+!rank_admin.py
 !technology.py
 !browser_audit.py
 !browser_worker.py
