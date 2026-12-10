@@ -7,6 +7,7 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Card} from "@/components/ui/card";
 import {AuditReport} from "@/components/report";
+import {RankLookup} from "@/components/rank-lookup";
 import {api,date,message,sample,type GuestRun,type Report} from "@/lib/sitefolio";
 
 const store="sitefolio.history.v1";
@@ -77,6 +78,7 @@ export default function Analyzer(){
         </div>
       </form>
       <small className={failed?"text-destructive":"muted"} role={failed?"alert":"status"}>{status}</small>
+      <RankLookup url={url}/>
     </div>
     <aside className="desk-guide">
       <h2>What gets checked</h2>

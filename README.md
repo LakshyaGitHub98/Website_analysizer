@@ -18,6 +18,8 @@ python server.py
 
 Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:8000/workspace). The generated Next.js UI uses shadcn components and the audit API uses the Python standard library. Real audits need outbound DNS and HTTP(S). The sample report works offline.
 
+In the public analyzer, enter a website address and use **Google keyword ranking** to check a phrase for a country and device. Sitefolio shows the first matching site's organic position, Google results page and ranking URL, or how many results were checked. It checks up to three result pages. Add `SERPAPI_KEY` to the backend environment, including Render, to activate the lookup. Only the keyword and search settings are sent to the search provider. Sitefolio matches the domain locally. The lookup needs no Sitefolio account.
+
 ## First project
 
 1. Create an account in Workspace. Add a public HTTP(S) URL. The first audit starts immediately, with weekly monitoring and limited internal-link discovery enabled.
@@ -52,6 +54,7 @@ Configure values in the service environment. Docker Compose can read a local ign
 | Feature | Variables | Operation |
 |---|---|---|
 | Mobile Lighthouse | `PAGESPEED_KEY` | Enable PageSpeed Insights in the Google project. The owner opts into sending the summary page URL to Google. Displays Performance, Accessibility, Best Practices and SEO scores, available LCP, CLS and blocking time, and the largest measured opportunities. |
+| Google keyword ranking | `SERPAPI_KEY` | Server-side [SerpApi Google Search API](https://serpapi.com/search-api) key. Each lookup can consume up to three search requests from the provider quota. |
 
 Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed).
 

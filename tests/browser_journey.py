@@ -10,6 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.sync_api import expect, sync_playwright
 from waitress import create_server
 import production
+import providers
 import server
 import technology
 import workspace
@@ -29,6 +30,12 @@ def main():
             if path=="/v1/querybatch":
                 return {"results":[{"vulns":[{"id":"GHSA-test-1234"}]}]}
             return {"summary":"Example vulnerability for browser journey","published":"2026-12-01T00:00:00Z","affected":[]}
+        def search_results(url, **kwargs):
+            assert "q=studio+test" in url and "gl=in" in url and "device=mobile" in url
+            return {"search_metadata": {"status": "Success"}, "organic_results": [
+                {"link": "https://competitor.example.org"},
+                {"link": "https://www.example.com/studio"},
+            ]}
         try:
             with patch.object(workspace,"fetch",side_effect=page_fixture),patch.object(server,"fetch",side_effect=page_fixture),patch.object(technology,"osv_request",side_effect=advisory),sync_playwright() as pw:
                 browser=pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL","chrome"),headless=True)
@@ -42,6 +49,12 @@ def main():
                 page.locator(".fix-list button").first.click()
                 expect(page.locator(".fix-evidence").first).to_contain_text("https://example.com/studio")
                 page.get_by_label("Website address").fill("example.com")
+                with patch.dict(os.environ, {"SERPAPI_KEY": "browser-test"}), patch.object(providers,"request",side_effect=search_results):
+                    page.get_by_label("Keyword or phrase").fill("studio test")
+                    page.get_by_label("Device",exact=True).select_option("mobile")
+                    page.get_by_role("button",name="Check ranking").click()
+                    expect(page.get_by_text("Organic position #2 · Google page 1")).to_be_visible()
+                    expect(page.get_by_role("link",name="https://www.example.com/studio")).to_be_visible()
                 page.get_by_role("button",name="Run audit").click()
                 expect(page.get_by_role("heading",name="Studio test")).to_be_visible()
                 expect(page.get_by_text("Start here",exact=True)).to_be_visible()

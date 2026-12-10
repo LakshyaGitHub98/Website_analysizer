@@ -3,8 +3,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import threading
 import time
-from urllib.parse import urlencode
+from collections import deque
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from technology import advisories
 
@@ -12,6 +15,73 @@ from technology import advisories
 def request(url, data=None, headers=None, timeout=25):
     with urlopen(Request(url, data=data, headers=headers or {}), timeout=timeout) as response:
         return json.load(response)
+
+
+RANK_COUNTRIES = {"in", "us", "gb", "ca", "au"}
+RANK_DEVICES = {"desktop", "mobile"}
+RANK_SLOTS = threading.BoundedSemaphore(3)
+RANK_LOCK = threading.Lock()
+RANK_ATTEMPTS = deque()
+
+
+def rank_host(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 2048:
+        raise ValueError("Enter a public website address.")
+    value = value.strip()
+    parsed = urlsplit(value if "://" in value else "https://" + value)
+    host = (parsed.hostname or "").rstrip(".").encode("idna").decode().lower()
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if (parsed.scheme not in ("http", "https") or parsed.username is not None
+            or len(host) > 253 or not re.fullmatch(rf"(?:{label}\.)+{label}", host)
+            or not any(char.isalpha() for char in host.rsplit(".", 1)[-1])):
+        raise ValueError("Enter a public website address, such as example.com.")
+    return host.removeprefix("www.")
+
+
+def allow_rank(client):
+    now = time.monotonic()
+    with RANK_LOCK:
+        while RANK_ATTEMPTS and now - RANK_ATTEMPTS[0][0] >= 60:
+            RANK_ATTEMPTS.popleft()
+        if len(RANK_ATTEMPTS) >= 15 or sum(ip == client for _, ip in RANK_ATTEMPTS) >= 4:
+            return False
+        RANK_ATTEMPTS.append((now, client))
+        return True
+
+
+def google_rank(host, keyword, country, device, key):
+    position = 0
+    start = 0
+    result = dict(domain=host, keyword=keyword, country=country, device=device,
+                  pagesChecked=0, resultsChecked=0, match=None)
+    for page in range(1, 4):
+        params = urlencode(dict(engine="google", q=keyword, gl=country, hl="en",
+                                device=device, start=start, api_key=key))
+        data = request("https://serpapi.com/search.json?" + params, timeout=5)
+        if data.get("error") or data.get("search_metadata", {}).get("status") != "Success":
+            raise ValueError("Google ranking provider did not return results.")
+        rows = data.get("organic_results", [])
+        result["pagesChecked"] = page
+        for row in rows:
+            position += 1
+            link = row.get("link", "")
+            try:
+                candidate = rank_host(link) if link.startswith(("https://", "http://")) else ""
+            except ValueError:
+                continue
+            if candidate == host or candidate.endswith("." + host):
+                result["match"] = dict(page=page, position=position, url=link,
+                                       title=row.get("title") or candidate)
+                break
+        next_page = data.get("serpapi_pagination", {}).get("next")
+        if result["match"] or not next_page or page == 3:
+            break
+        next_start = int(parse_qs(urlsplit(next_page).query)["start"][0])
+        if next_start <= start:
+            raise ValueError("Invalid search pagination.")
+        start = next_start
+    result["resultsChecked"] = position
+    return result
 
 
 def enrich(report, lab=False):

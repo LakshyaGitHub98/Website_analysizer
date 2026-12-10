@@ -232,6 +232,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/keyword-rank":
+            return self.reply(200, {"available": bool(os.getenv("SERPAPI_KEY", "").strip())})
         if path in ("/healthz", "/health", "/api/health"):
             payload = health()
             return self.reply(200 if payload["ok"] else 503, payload)
@@ -268,7 +270,43 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, dict(created=row[1], state=row[2], result=json.loads(row[3])))
         self.reply(404, {"error": "Report or page unavailable."})
 
+    def keyword_rank(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 8192 or self.headers.get_content_type() != "application/json":
+                raise ValueError("Send a small JSON request.")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError("Enter a website and keyword.")
+            host = providers.rank_host(body.get("url"))
+            keyword = body.get("keyword")
+            country, device = body.get("country"), body.get("device")
+            if not isinstance(keyword, str) or not 0 < len(keyword.strip()) <= 150:
+                raise ValueError("Enter a keyword or phrase up to 150 characters.")
+            if (not isinstance(country, str) or country not in providers.RANK_COUNTRIES
+                    or not isinstance(device, str) or device not in providers.RANK_DEVICES):
+                raise ValueError("Choose a supported country and device.")
+        except ValueError as exc:
+            return self.reply(422, {"error": str(exc)})
+        key = os.getenv("SERPAPI_KEY", "").strip()
+        if not key:
+            return self.reply(503, {"error": "Live Google rankings are currently unavailable. Website audits are still available."})
+        if not providers.RANK_SLOTS.acquire(blocking=False):
+            return self.reply(429, {"error": "Ranking checks are busy. Try again shortly."})
+        try:
+            if not providers.allow_rank(self.client_address[0]):
+                return self.reply(429, {"error": "Too many ranking checks. Try again in a minute."})
+            try:
+                result = providers.google_rank(host, keyword.strip(), country, device, key)
+            except (OSError, ValueError, AttributeError, TypeError, KeyError):
+                return self.reply(502, {"error": "Google ranking data is temporarily unavailable. Try again later."})
+            return self.reply(200, result)
+        finally:
+            providers.RANK_SLOTS.release()
+
     def do_POST(self):
+        if self.path == "/api/keyword-rank":
+            return self.keyword_rank()
         if self.path.startswith("/api/workspace/") or self.path=="/api/stripe/webhook":
             return self.workspace_request(self.path)
         if self.path != "/api/audits":
