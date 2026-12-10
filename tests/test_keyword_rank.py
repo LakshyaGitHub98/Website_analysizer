@@ -29,6 +29,8 @@ class KeywordRankTests(unittest.TestCase):
         second_query = parse_qs(urlsplit(request.call_args.args[0]).query)
         self.assertEqual(second_query["start"], ["10"])
         self.assertEqual(second_query["q"], ["leather bags"])
+        self.assertEqual(second_query["gl"], ["in"])
+        self.assertEqual(second_query["location"], ["India"])
         self.assertNotIn("example.com", request.call_args.args[0])
 
     def test_reports_no_match_with_actual_coverage(self):

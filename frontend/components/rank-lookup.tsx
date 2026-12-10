@@ -39,6 +39,9 @@ export function RankLookup({url}: {url: string}) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const incomplete = result && result.domainsChecked < result.resultsChecked;
+  const browserSearch = result && (result.engine === "google"
+    ? `https://www.google.com/search?${new URLSearchParams({q: result.keyword, gl: result.country})}`
+    : `https://search.brave.com/search?${new URLSearchParams({q: result.keyword, country: result.country})}`);
 
   async function checkRank(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,7 +94,7 @@ export function RankLookup({url}: {url: string}) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid min-w-0 flex-1 basis-52 gap-2">
           <Label htmlFor="rank-location">City or region (optional)</Label>
-          <Input id="rank-location" placeholder="e.g. Kanpur, Uttar Pradesh, India" maxLength={120} value={location} onChange={event => setLocation(event.target.value)}/>
+          <Input id="rank-location" placeholder={`Default: ${countries[country]}`} maxLength={120} value={location} onChange={event => setLocation(event.target.value)}/>
         </div>
         <Button variant="outline" disabled={busy}>
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none"/> : <Search/>}
@@ -102,16 +105,19 @@ export function RankLookup({url}: {url: string}) {
     {error && <Alert role="alert" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
     {result && <Alert role="status" className="whitespace-normal break-words">
       <AlertTitle className="text-base">
-        {result.match ? `Organic position #${result.match.position} · ${engines[result.engine]} page ${result.match.page}` : incomplete ? "Ranking could not be confirmed" : `Website not found in the ${engines[result.engine]} results checked`}
+        {result.match ? `Organic position #${result.match.position} · ${engines[result.engine]} page ${result.match.page}` : incomplete ? "Ranking could not be confirmed" : "Outside the results checked"}
       </AlertTitle>
       <AlertDescription>
-        <p>{[result.domain, `“${result.keyword}”`, engines[result.engine], result.location || countries[result.country], result.device].filter(Boolean).join(" · ")}</p>
+        <p>{[result.domain, `“${result.keyword}”`, engines[result.engine], result.location || `${countries[result.country]} (country-level)`, result.device].filter(Boolean).join(" · ")}</p>
         {result.match ? (result.match.url ? <a className="inline-flex max-w-full items-start gap-1 underline" href={result.match.url} target="_blank" rel="noopener noreferrer">
           <span className="min-w-0 break-all">{result.match.url}</span><ArrowUpRight className="size-4 shrink-0"/>
         </a> : <p>{result.match.title}. The provider supplied the domain without a full page URL.</p>) : <>
-          <p>SerpApi returned {result.resultsChecked} organic results across {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}. Your browser can show a different order based on its location and settings.</p>
+          <p>Checked {result.resultsChecked} organic results across the first {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}. Results in your browser may vary with your location and settings.</p>
           {incomplete && <p>Only {result.domainsChecked} results included a readable destination domain.</p>}
         </>}
+        {browserSearch && <a className="inline-flex items-center gap-1 underline" href={browserSearch} target="_blank" rel="noopener noreferrer">
+          Compare in {engines[result.engine]} <ArrowUpRight className="size-4" aria-hidden="true"/>
+        </a>}
       </AlertDescription>
     </Alert>}
     {result && !result.match && !!result.firstResults?.length && <Accordion type="single" collapsible>

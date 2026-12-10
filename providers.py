@@ -17,7 +17,7 @@ def request(url, data=None, headers=None, timeout=25):
         return json.load(response)
 
 
-RANK_COUNTRIES = {"in", "us", "gb", "ca", "au"}
+RANK_COUNTRIES = {"in": "India", "us": "United States", "gb": "United Kingdom", "ca": "Canada", "au": "Australia"}
 RANK_DEVICES = {"desktop", "mobile"}
 RANK_ENGINES = {"google", "brave"}
 RANK_SLOTS = threading.BoundedSemaphore(3)
@@ -83,8 +83,8 @@ def search_rank(host, keyword, country, device, key, *, engine="google", locatio
         params.update(gl=country, hl="en", device=device)
     else:
         params.update(country=country, language="en")
-    if location:
-        params["location"] = ",".join(part.strip() for part in location.split(","))
+    search_location = location or RANK_COUNTRIES[country]
+    params["location"] = ",".join(part.strip() for part in search_location.split(","))
     result = dict(domain=host, keyword=keyword, country=country, device=device if google else None,
                   engine=engine, location=location,
                   pagesChecked=0, resultsChecked=0, domainsChecked=0, firstResults=[], match=None)
