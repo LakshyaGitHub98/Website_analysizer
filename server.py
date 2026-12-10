@@ -21,8 +21,11 @@ import workspace
 
 ROOT = Path(__file__).resolve().parent
 DB = os.environ.get("AUDIT_DB", str(ROOT / "reports.sqlite3"))
-POOL = ThreadPoolExecutor(3)
-SLOTS = threading.BoundedSemaphore(12)
+MAX_WORKERS = 3
+MAX_JOBS = 12
+POOL = ThreadPoolExecutor(MAX_WORKERS)
+SLOTS = threading.BoundedSemaphore(MAX_JOBS)
+STARTED = int(time.time())
 TTL = 7 * 86400
 FRONTEND = ROOT / "frontend" / "out"
 
@@ -45,6 +48,42 @@ def database():
     connection = sqlite3.connect(DB, timeout=10)
     connection.row_factory = sqlite3.Row
     return connection
+
+
+def health():
+    started = STARTED
+    payload = {
+        "ok": True,
+        "service": "sitefolio-analyzer",
+        "time": int(time.time()),
+        "uptime_seconds": max(0, int(time.time()) - started),
+        "database": {"ok": False},
+        "queue": {
+            "max_workers": MAX_WORKERS,
+            "max_jobs": MAX_JOBS,
+            "available_slots": None,
+        },
+    }
+    try:
+        with database() as db:
+            db.execute("SELECT 1")
+            rows = db.execute(
+                "SELECT state, COUNT(*) AS n FROM audits WHERE state IN ('queued','fetching','analyzing') GROUP BY state"
+            ).fetchall()
+            counts = {row["state"]: int(row["n"]) for row in rows}
+        payload["database"]["ok"] = True
+        payload["queue"]["active_jobs"] = sum(counts.values())
+        payload["queue"]["queued"] = counts.get("queued", 0)
+        payload["queue"]["running"] = counts.get("fetching", 0) + counts.get("analyzing", 0)
+    except Exception as exc:
+        payload["ok"] = False
+        payload["database"] = {"ok": False, "error": type(exc).__name__}
+
+    # BoundedSemaphore doesn't expose a reliable public count across Python versions;
+    # derive from active job ceiling when DB is reachable, else report unknown.
+    active = payload["queue"].get("active_jobs")
+    payload["queue"]["available_slots"] = None if active is None else max(0, MAX_JOBS - active)
+    return payload
 
 
 def init():
@@ -193,10 +232,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path=="/healthz":
-            with database() as db:
-                db.execute("SELECT 1 FROM audits LIMIT 1")
-            return self.reply(200,{"ok":True})
+        if path in ("/healthz", "/health", "/api/health"):
+            payload = health()
+            return self.reply(200 if payload["ok"] else 503, payload)
         if path.startswith("/api/workspace/"):
             return self.workspace_request(path)
         asset = static_asset(path)
