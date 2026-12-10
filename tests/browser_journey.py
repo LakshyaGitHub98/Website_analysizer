@@ -31,6 +31,11 @@ def main():
                 return {"results":[{"vulns":[{"id":"GHSA-test-1234"}]}]}
             return {"summary":"Example vulnerability for browser journey","published":"2026-12-01T00:00:00Z","affected":[]}
         def search_results(url, **kwargs):
+            if "engine=brave" in url:
+                assert "q=kanpur+78" in url and "location=Kanpur%2CUttar+Pradesh%2CIndia" in url
+                return {"search_metadata": {"status": "Success"}, "organic_results": [
+                    {"link": "https://thekanpur78.in/", "position": 1},
+                ]}
             assert "q=studio+test" in url and "gl=in" in url and "device=mobile" in url
             return {"search_metadata": {"status": "Success"}, "organic_results": [
                 {"link": "https://competitor.example.org"},
@@ -55,6 +60,15 @@ def main():
                     page.get_by_role("button",name="Check ranking").click()
                     expect(page.get_by_text("Organic position #2 · Google page 1")).to_be_visible()
                     expect(page.get_by_role("link",name="https://www.example.com/studio")).to_be_visible()
+                    page.get_by_label("Website address").fill("thekanpur78.in")
+                    page.get_by_label("Keyword or phrase").fill("kanpur 78")
+                    page.get_by_label("Search engine").select_option("brave")
+                    page.get_by_label("City or region (optional)").fill("Kanpur, Uttar Pradesh, India")
+                    expect(page.get_by_label("Device",exact=True)).to_have_count(0)
+                    page.get_by_role("button",name="Check ranking").click()
+                    expect(page.get_by_text("Organic position #1 · Brave Search page 1")).to_be_visible()
+                    expect(page.get_by_role("link",name="https://thekanpur78.in/")).to_be_visible()
+                page.get_by_label("Website address").fill("example.com")
                 page.get_by_role("button",name="Run audit").click()
                 expect(page.get_by_role("heading",name="Studio test")).to_be_visible()
                 expect(page.get_by_text("Start here",exact=True)).to_be_visible()

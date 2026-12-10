@@ -19,6 +19,7 @@ def request(url, data=None, headers=None, timeout=25):
 
 RANK_COUNTRIES = {"in", "us", "gb", "ca", "au"}
 RANK_DEVICES = {"desktop", "mobile"}
+RANK_ENGINES = {"google", "brave"}
 RANK_SLOTS = threading.BoundedSemaphore(3)
 RANK_LOCK = threading.Lock()
 RANK_ATTEMPTS = deque()
@@ -49,17 +50,26 @@ def allow_rank(client):
         return True
 
 
-def google_rank(host, keyword, country, device, key):
+def search_rank(host, keyword, country, device, key, *, engine="google", location=""):
     position = 0
     start = 0
-    result = dict(domain=host, keyword=keyword, country=country, device=device,
+    google = engine == "google"
+    offset_param = "start" if google else "offset"
+    params = dict(engine=engine, q=keyword, api_key=key)
+    if google:
+        params.update(gl=country, hl="en", device=device)
+    else:
+        params.update(country=country, language="en")
+    if location:
+        params["location"] = ",".join(part.strip() for part in location.split(","))
+    result = dict(domain=host, keyword=keyword, country=country, device=device if google else None,
+                  engine=engine, location=location,
                   pagesChecked=0, resultsChecked=0, match=None)
     for page in range(1, 4):
-        params = urlencode(dict(engine="google", q=keyword, gl=country, hl="en",
-                                device=device, start=start, api_key=key))
-        data = request("https://serpapi.com/search.json?" + params, timeout=5)
+        params[offset_param] = start
+        data = request("https://serpapi.com/search.json?" + urlencode(params), timeout=8)
         if data.get("error") or data.get("search_metadata", {}).get("status") != "Success":
-            raise ValueError("Google ranking provider did not return results.")
+            raise ValueError("The search provider did not return results.")
         rows = data.get("organic_results", [])
         result["pagesChecked"] = page
         for row in rows:
@@ -70,13 +80,15 @@ def google_rank(host, keyword, country, device, key):
             except ValueError:
                 continue
             if candidate == host or candidate.endswith("." + host):
-                result["match"] = dict(page=page, position=position, url=link,
+                brave_position = row.get("position")
+                rank = brave_position if not google and type(brave_position) is int and brave_position > 0 else position
+                result["match"] = dict(page=page, position=rank, url=link,
                                        title=row.get("title") or candidate)
                 break
         next_page = data.get("serpapi_pagination", {}).get("next")
         if result["match"] or not next_page or page == 3:
             break
-        next_start = int(parse_qs(urlsplit(next_page).query)["start"][0])
+        next_start = int(parse_qs(urlsplit(next_page).query)[offset_param][0])
         if next_start <= start:
             raise ValueError("Invalid search pagination.")
         start = next_start

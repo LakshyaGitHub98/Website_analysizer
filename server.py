@@ -281,25 +281,31 @@ class Handler(BaseHTTPRequestHandler):
             host = providers.rank_host(body.get("url"))
             keyword = body.get("keyword")
             country, device = body.get("country"), body.get("device")
+            engine, location = body.get("engine", "google"), body.get("location", "")
             if not isinstance(keyword, str) or not 0 < len(keyword.strip()) <= 150:
                 raise ValueError("Enter a keyword or phrase up to 150 characters.")
+            if not isinstance(engine, str) or engine not in providers.RANK_ENGINES:
+                raise ValueError("Choose Google or Brave Search.")
             if (not isinstance(country, str) or country not in providers.RANK_COUNTRIES
-                    or not isinstance(device, str) or device not in providers.RANK_DEVICES):
+                    or (engine == "google" and (not isinstance(device, str) or device not in providers.RANK_DEVICES))):
                 raise ValueError("Choose a supported country and device.")
+            if not isinstance(location, str) or len(location.strip()) > 120 or any(ord(c) < 32 for c in location):
+                raise ValueError("Enter a city or region up to 120 characters.")
         except ValueError as exc:
             return self.reply(422, {"error": str(exc)})
         key = os.getenv("SERPAPI_KEY", "").strip()
         if not key:
-            return self.reply(503, {"error": "Live Google rankings are currently unavailable. Website audits are still available."})
+            return self.reply(503, {"error": "Live search rankings are currently unavailable. Website audits are still available."})
         if not providers.RANK_SLOTS.acquire(blocking=False):
             return self.reply(429, {"error": "Ranking checks are busy. Try again shortly."})
         try:
             if not providers.allow_rank(self.client_address[0]):
                 return self.reply(429, {"error": "Too many ranking checks. Try again in a minute."})
             try:
-                result = providers.google_rank(host, keyword.strip(), country, device, key)
+                result = providers.search_rank(host, keyword.strip(), country, device, key,
+                                               engine=engine, location=location.strip())
             except (OSError, ValueError, AttributeError, TypeError, KeyError):
-                return self.reply(502, {"error": "Google ranking data is temporarily unavailable. Try again later."})
+                return self.reply(502, {"error": "The search provider could not complete this lookup. Check the city and country or try again shortly."})
             return self.reply(200, result)
         finally:
             providers.RANK_SLOTS.release()
