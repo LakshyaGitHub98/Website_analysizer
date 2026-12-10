@@ -2,6 +2,7 @@
 
 import {useState, type FormEvent} from "react";
 import {ArrowUpRight, LoaderCircle, Search} from "lucide-react";
+import {Accordion, AccordionContent, AccordionItem, AccordionTrigger} from "@/components/ui/accordion";
 import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -23,6 +24,7 @@ type RankResult = {
   location: string;
   pagesChecked: number;
   resultsChecked: number;
+  firstResults: {url: string; title: string}[];
   match: {position: number; page: number; url: string; title: string} | null;
 };
 
@@ -104,8 +106,20 @@ export function RankLookup({url}: {url: string}) {
         <p>{[result.domain, `“${result.keyword}”`, engines[result.engine], result.location || countries[result.country], result.device].filter(Boolean).join(" · ")}</p>
         {result.match ? <a className="inline-flex max-w-full items-start gap-1 underline" href={result.match.url} target="_blank" rel="noopener noreferrer">
           <span className="min-w-0 break-all">{result.match.url}</span><ArrowUpRight className="size-4 shrink-0"/>
-        </a> : <p>Checked {result.resultsChecked} organic results across {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}.</p>}
+        </a> : <p>SerpApi returned {result.resultsChecked} organic results across {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}. Your browser can show a different order based on its location and settings.</p>}
       </AlertDescription>
     </Alert>}
+    {result && !result.match && !!result.firstResults?.length && <Accordion type="single" collapsible>
+      <AccordionItem value="checked-results">
+        <AccordionTrigger>See top results checked</AccordionTrigger>
+        <AccordionContent>
+          <ol className="list-decimal space-y-2 pl-5">
+            {result.firstResults.map(({url, title}, index) => <li key={`${url}-${index}`}>
+              <a href={url} target="_blank" rel="noopener noreferrer" className="break-words underline">{title}</a>
+            </li>)}
+          </ol>
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>}
   </section>;
 }

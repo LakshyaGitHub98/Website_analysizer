@@ -64,7 +64,7 @@ def search_rank(host, keyword, country, device, key, *, engine="google", locatio
         params["location"] = ",".join(part.strip() for part in location.split(","))
     result = dict(domain=host, keyword=keyword, country=country, device=device if google else None,
                   engine=engine, location=location,
-                  pagesChecked=0, resultsChecked=0, match=None)
+                  pagesChecked=0, resultsChecked=0, firstResults=[], match=None)
     for page in range(1, 4):
         params[offset_param] = start
         data = request("https://serpapi.com/search.json?" + urlencode(params), timeout=8)
@@ -79,6 +79,8 @@ def search_rank(host, keyword, country, device, key, *, engine="google", locatio
                 candidate = rank_host(link) if link.startswith(("https://", "http://")) else ""
             except ValueError:
                 continue
+            if candidate and page == 1 and len(result["firstResults"]) < 5:
+                result["firstResults"].append(dict(url=link, title=row.get("title") or candidate))
             if candidate == host or candidate.endswith("." + host):
                 brave_position = row.get("position")
                 rank = brave_position if not google and type(brave_position) is int and brave_position > 0 else position

@@ -36,6 +36,7 @@ class KeywordRankTests(unittest.TestCase):
             result = providers.search_rank("example.com", "query", "in", "desktop", "test-key")
         self.assertIsNone(result["match"])
         self.assertEqual((result["pagesChecked"], result["resultsChecked"]), (1, 1))
+        self.assertEqual(result["firstResults"], [{"url": "https://other.org", "title": "other.org"}])
 
     def test_provider_failure_is_not_reported_as_no_match(self):
         with patch.object(providers, "request", return_value={"error": "provider quota"}):
