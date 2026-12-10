@@ -2,7 +2,7 @@
 
 Sitefolio turns a public URL into evidence-backed fixes. A guest can audit a page immediately. A user can save a public site as a project, start its first audit immediately, schedule recurring audits and give teammates read access.
 
-The [SaaS roadmap](SAAS_ROADMAP.md) covers private staging, beta, workspaces, billing and public launch.
+The [SaaS roadmap](SAAS_ROADMAP.md) covers private staging, beta, workspaces and public launch.
 
 ## Start
 
@@ -27,13 +27,13 @@ Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:
 
 Guest credentials live in the submitting browser. Guest reports expire after seven days. Workspace reports are accessible across signed-in devices for 90 days. Usernames are case-insensitive. Sessions expire after seven days. Account creation shows a one-time recovery code. Save it to reset the password later.
 
-| Limit | Free | Pro |
-|---|---:|---:|
-| Monitored projects per owner | 3 | 20 |
-| Pages per project run, including primary | 3 | 10 |
-| Runs per project per rolling day | 10 | 100 |
+| Limit | Default |
+|---|---:|
+| Monitored projects per owner | 3 |
+| Pages per project run, including primary | 3 |
+| Runs per project per rolling day | 10 |
 
-Guests can submit 15 audits per source IP per rolling hour. A running project audit is reused on repeated submission. The scheduler checks due projects every minute while the process is running. After downtime it runs one overdue audit and schedules the next from that time. Downgraded workspaces retain reports and monitoring continues within free limits.
+Guests can submit 15 audits per source IP per rolling hour. A running project audit is reused on repeated submission. The scheduler checks due projects every minute while the process is running. After downtime it runs one overdue audit and schedules the next from that time.
 
 ## Audit coverage
 
@@ -50,11 +50,8 @@ Configure values in the service environment. Docker Compose can read a local ign
 | Feature | Variables | Operation |
 |---|---|---|
 | Mobile Lighthouse | `PAGESPEED_KEY` | Enable PageSpeed Insights in the Google project. The owner opts into sending the summary page URL to Google. Displays Performance, Accessibility, Best Practices and SEO scores, available LCP, CLS and blocking time, and the largest measured opportunities. |
-| Subscription billing | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `PUBLIC_ORIGIN` | Configure a recurring price and enable the Stripe customer portal. Use one Stripe mode consistently. Checkout and the portal are available from Workspace. |
 
-Register **POST /api/stripe/webhook** in Stripe for customer.subscription.created, customer.subscription.updated and customer.subscription.deleted. Stripe signatures and timestamp freshness are verified. The service reconciles the customer's current subscriptions for the configured price and deduplicates events. Active and trialing subscriptions grant Pro. Use test mode to exercise checkout, cancellation, upgrade and webhook replay before switching to live billing. Pricing and currency come from your Stripe price.
-
-Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed), [Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create).
+Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed).
 
 The [browser and technology audit plan](BROWSER_AND_TECH_AUDIT_PLAN.md) specifies the later live-resource browser phase, local Lighthouse worker, wider technology coverage, advisory confidence rules and release gates.
 
@@ -79,7 +76,7 @@ python production.py
 
 ## API and tests
 
-Submit `POST /api/audits` with JSON `{"url":"https://example.com"}`. HTTP 202 returns an audit ID and guest token. Poll `GET /api/audits/{id}` with `Authorization: Bearer <token>`. Project reports use the session cookie and membership checks. JSON workspace endpoints under `/api/workspace/` implement register, login, logout, projects, settings, run, share, unshare, archive, checkout and portal. `GET /api/workspace/me` returns accessible projects and recent runs.
+Submit `POST /api/audits` with JSON `{"url":"https://example.com"}`. HTTP 202 returns an audit ID and guest token. Poll `GET /api/audits/{id}` with `Authorization: Bearer <token>`. Project reports use the session cookie and membership checks. JSON workspace endpoints under `/api/workspace/` implement register, login, logout, projects, settings, run, share, unshare, and archive. `GET /api/workspace/me` returns accessible projects and recent runs.
 
 ```sh
 python -m unittest discover -s tests

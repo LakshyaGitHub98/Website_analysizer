@@ -11,7 +11,7 @@ import {Accordion,AccordionItem,AccordionTrigger,AccordionContent} from "@/compo
 import {NativeSelect,NativeSelectOption} from "@/components/ui/native-select";
 import {AlertDialog,AlertDialogTrigger,AlertDialogContent,AlertDialogHeader,AlertDialogTitle,AlertDialogDescription,AlertDialogFooter,AlertDialogCancel,AlertDialogAction} from "@/components/ui/alert-dialog";
 import {date,type Project} from "@/lib/sitefolio";
-type Act=(path:string,body:object,success?:string,redirect?:"report"|"billing")=>Promise<void>;
+type Act=(path:string,body:object,success?:string,redirect?:"report")=>Promise<void>;
 export function ProjectCard({p,busy,labAvailable,act}:{p:Project;busy:boolean;labAvailable:boolean;act:Act}){
  const [days,setDays]=useState(String(p.cadence/86400)),[paths,setPaths]=useState(p.paths.join("\n")),[watch,setWatch]=useState(p.watch),[lab,setLab]=useState(!!p.lab),[name,setName]=useState("");
  const id=p.id;

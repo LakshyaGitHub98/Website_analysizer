@@ -14,7 +14,7 @@ export type Report = PageResult & {
 };
 export type GuestRun = {id:string; url:string; created:number; token?:string; finalUrl?:string; version?:string; outcomes?:Record<string,boolean>};
 export type Project = {id:string;url:string;isOwner:boolean;cadence:number;due:number;paths:string[];lab:number;discover:number;watch:boolean;members:string[];alerts:{audit:string;message:string}[];runs:{id:string;created:number;state:string}[]};
-export type Workspace = {name:string|null;pro:boolean;billing:boolean;lab:boolean;projects:Project[]};
+export type Workspace = {name:string|null;lab:boolean;projects:Project[]};
 export async function api<T>(path:string, body?:object, headers?:HeadersInit):Promise<T> {
   const res=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json",...headers},body:body?JSON.stringify(body):undefined,cache:"no-store"});
   const data=await res.json();

@@ -93,7 +93,7 @@ class WorkspaceTest(unittest.TestCase):
         self.call("register",{"name":"payer","password":"long-test-password"})
         with server.database() as db:
             db.execute("UPDATE users SET customer='cus_test'")
-        env={"STRIPE_SECRET_KEY":"fixture","STRIPE_PRICE_ID":"price_fixture","STRIPE_WEBHOOK_SECRET":"wh_fixture","PUBLIC_ORIGIN":"https://site.example"}
+        env={"SITEFOLIO_ENABLE_BILLING":"1","STRIPE_SECRET_KEY":"fixture","STRIPE_PRICE_ID":"price_fixture","STRIPE_WEBHOOK_SECRET":"wh_fixture","PUBLIC_ORIGIN":"https://site.example"}
         with patch.dict(os.environ,env), patch.object(providers,"stripe") as stripe:
             for sequence,status in enumerate(["active","canceled"]):
                 stripe.return_value={"data":[{"status":status}]}
@@ -124,7 +124,7 @@ class WorkspaceTest(unittest.TestCase):
 
     def test_checkout_reuse_and_portal(self):
         self.call("register",{"name":"customer","password":"long-test-password"})
-        env={"STRIPE_SECRET_KEY":"fixture","STRIPE_PRICE_ID":"price_fixture","STRIPE_WEBHOOK_SECRET":"wh_fixture","PUBLIC_ORIGIN":"https://site.example"}
+        env={"SITEFOLIO_ENABLE_BILLING":"1","STRIPE_SECRET_KEY":"fixture","STRIPE_PRICE_ID":"price_fixture","STRIPE_WEBHOOK_SECRET":"wh_fixture","PUBLIC_ORIGIN":"https://site.example"}
         responses=[{"id":"cus_1"},{"url":"https://checkout.stripe.com/example","expires_at":int(time.time())+3600},{"url":"https://billing.stripe.com/example"}]
         with patch.dict(os.environ,env),patch.object(providers,"stripe",side_effect=responses) as stripe:
             first=self.call("checkout",{})

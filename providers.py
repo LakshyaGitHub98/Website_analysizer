@@ -58,7 +58,9 @@ def enrich(report, lab=False):
 
 
 def billing_enabled():
-    return all(os.getenv(k) for k in ("STRIPE_SECRET_KEY","STRIPE_PRICE_ID","STRIPE_WEBHOOK_SECRET","PUBLIC_ORIGIN"))
+    return os.getenv("SITEFOLIO_ENABLE_BILLING") == "1" and all(
+        os.getenv(key) for key in ("STRIPE_SECRET_KEY", "STRIPE_PRICE_ID", "STRIPE_WEBHOOK_SECRET", "PUBLIC_ORIGIN")
+    )
 
 
 def stripe(path, fields=None, idempotency=None):

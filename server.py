@@ -134,7 +134,7 @@ def enqueue_project(db, project, scheduled=False):
     if not project["pro"]:
         eligible = db.execute("SELECT id FROM projects WHERE owner=? ORDER BY rowid LIMIT 3",(project["owner"],)).fetchall()
         if project["id"] not in {p[0] for p in eligible}:
-            raise workspace.Problem(429,"The free plan monitors the first three projects. Remove an earlier project or upgrade.")
+            raise workspace.Problem(429,"Monitoring is limited to the first three projects. Remove an earlier project to monitor this one.")
     active=db.execute("SELECT a.id FROM project_runs r JOIN audits a ON a.id=r.audit WHERE r.project=? AND a.state IN ('queued','fetching','analyzing')",(project["id"],)).fetchone()
     if active:
         return {"id":active[0]}
