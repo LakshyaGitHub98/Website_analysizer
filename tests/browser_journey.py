@@ -81,6 +81,17 @@ def main():
                 expect(page.get_by_text("Next scheduled run",exact=False)).to_be_visible()
                 page.set_viewport_size({"width":360,"height":800})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.get_by_role("button",name="SEO keyword rankings").click()
+                page.get_by_label("Import Search Console queries").set_input_files({
+                    "name": "Queries.csv",
+                    "mimeType": "text/csv",
+                    "buffer": b'\xef\xbb\xbfTop queries,Clicks,Impressions,CTR,Position\r\n"design, studio",8,120,6.67%,3.5\r\nweb audit,2,30,6.67%,11\r\n',
+                })
+                expect(page.get_by_role("rowheader",name="design, studio")).to_be_visible()
+                page.get_by_label("Keywords to find").fill("WEB AUDIT")
+                expect(page.get_by_role("rowheader",name="design, studio")).to_have_count(0)
+                expect(page.get_by_role("row",name="web audit 11 2 30")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 page.get_by_role("button",name="Run project audit").click()
                 expect(page.get_by_role("heading",name="Project coverage",exact=True)).to_be_visible()
                 page.get_by_text("https://example.com/work",exact=True).click()

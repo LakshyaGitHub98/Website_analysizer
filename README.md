@@ -27,6 +27,8 @@ Open [the analyzer](http://127.0.0.1:8000) or [your workspace](http://127.0.0.1:
 
 Guest credentials live in the submitting browser. Guest reports expire after seven days. Workspace reports are accessible across signed-in devices for 90 days. Usernames are case-insensitive. Sessions expire after seven days. Account creation shows a one-time recovery code. Save it to reset the password later.
 
+Project owners can open **SEO keyword rankings**, import the English `Queries.csv` from the site's Google Search Console Performance report, and filter by one keyword or phrase per line. Average position, clicks and impressions reflect the export's date range and filters. The import stays in the current browser tab and can be refreshed by importing a newer export.
+
 | Limit | Default |
 |---|---:|
 | Monitored projects per owner | 3 |

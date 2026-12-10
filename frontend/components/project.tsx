@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {KeywordRankings} from "@/components/keyword-rankings";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {Card} from "@/components/ui/card";
@@ -19,6 +20,7 @@ export function ProjectCard({p,busy,labAvailable,act}:{p:Project;busy:boolean;la
  return <Card className="project pad stack break"><div className="bar"><div><Badge variant="secondary">Monitored site</Badge><h3 className="mt-2">{new URL(p.url).hostname}</h3><p className="muted">{p.url}</p></div>{p.isOwner&&<Button disabled={busy} onClick={()=>act("run",{project:id},"","report")}>Run project audit</Button>}</div>
  {p.alerts.map(a=><Button key={a.audit} asChild variant="outline" className="whitespace-normal h-auto py-2"><a href={"/?report="+a.audit}>{a.message}</a></Button>)}
  {p.isOwner&&<>
+ <KeywordRankings projectId={id}/>
  <Accordion type="multiple"><AccordionItem value="settings"><AccordionTrigger>Monitoring settings</AccordionTrigger><AccordionContent><form className="stack short" onSubmit={e=>{e.preventDefault();void act("settings",{project:id,paths:paths.split("\n").map(s=>s.trim()).filter(Boolean),days:Number(days),watch,lab,discover},"Monitoring settings saved.");}}>
  <Label htmlFor={id+"days"}>Frequency</Label><NativeSelect id={id+"days"} value={days} onChange={e=>setDays(e.target.value)}>{[["0","Manual"],["1","Daily"],["7","Weekly"]].map(([v,t])=><NativeSelectOption key={v} value={v}>{t}</NativeSelectOption>)}</NativeSelect>
  <Label htmlFor={id+"paths"}>Additional paths · one per line</Label><Textarea id={id+"paths"} value={paths} placeholder={"/about\n/contact"} onChange={e=>setPaths(e.target.value)}/>
