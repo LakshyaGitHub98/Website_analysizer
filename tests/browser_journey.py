@@ -132,11 +132,11 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 token = "local-admin-browser-token-" + "t" * 20
                 secret = "local-browser-key-" + "k" * 25
-                with patch.dict(os.environ, {"RANK_ADMIN_TOKEN": token, "RANK_KEY_ENCRYPTION": Fernet.generate_key().decode()}):
+                with patch.dict(os.environ, {"RANK_ADMIN_TOKEN": token, "RANK_KEY_ENCRYPTION": Fernet.generate_key().decode(), "SERPAPI_KEY": ""}):
                     page.goto(base + "/admin/")
                     page.get_by_label("Admin token").fill(token)
                     page.get_by_role("button",name="Unlock panel").click()
-                    expect(page.get_by_text("Slot 1",exact=True)).to_be_visible()
+                    expect(page.get_by_role("button",name="Lock panel")).to_be_visible()
                     page.locator("#rank-key-1").fill(secret)
                     page.get_by_role("button",name="Save key",exact=True).first.click()
                     expect(page.get_by_text("Ranking settings updated.")).to_be_visible()
