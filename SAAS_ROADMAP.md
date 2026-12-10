@@ -67,7 +67,7 @@ Set limits from measured queue time, scan duration and provider costs. Track cos
 
 ## First sprint
 
-1. Choose the staging hostname and record the deployed commit. Review the local health changes in `server.py` as a separate change from this roadmap.
+1. Choose the staging hostname and record the deployed commit. Review the current health routes in `server.py` and decide which diagnostics belong behind operator access.
 2. Ship the staging runbook with deployment, HTTPS, logs, health checks, rollback and a backup restore drill.
 3. Run hosted guest and scheduled-project journeys with controlled fixtures. Include provider timeout, worker restart, and unreadable-page cases.
 4. Instrument first successful report, project saved and first successful scheduled run. Capture scan duration, queue wait and errors by module without logging raw page content.
