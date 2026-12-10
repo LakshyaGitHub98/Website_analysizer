@@ -59,7 +59,7 @@ export function RankLookup({url}: {url: string}) {
         url: url.trim(), keyword: keyword.trim(), country, device, engine, location: location.trim(),
       }));
     } catch (error) {
-      setError(message(error));
+      setError(error instanceof TypeError || error instanceof SyntaxError ? "Ranking is temporarily unavailable. Please try again later." : message(error));
     } finally {
       setBusy(false);
     }
@@ -111,7 +111,7 @@ export function RankLookup({url}: {url: string}) {
         <p>{[result.domain, `“${result.keyword}”`, engines[result.engine], result.location || `${countries[result.country]} (country-level)`, result.device].filter(Boolean).join(" · ")}</p>
         {result.match ? (result.match.url ? <a className="inline-flex max-w-full items-start gap-1 underline" href={result.match.url} target="_blank" rel="noopener noreferrer">
           <span className="min-w-0 break-all">{result.match.url}</span><ArrowUpRight className="size-4 shrink-0"/>
-        </a> : <p>{result.match.title}. The provider supplied the domain without a full page URL.</p>) : <>
+        </a> : <p>{result.match.title}. Exact page URL unavailable.</p>) : <>
           <p>Checked {result.resultsChecked} organic results across the first {result.pagesChecked} {result.pagesChecked === 1 ? "page" : "pages"}. Results in your browser may vary with your location and settings.</p>
           {incomplete && <p>Only {result.domainsChecked} results included a readable destination domain.</p>}
         </>}

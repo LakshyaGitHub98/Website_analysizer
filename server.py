@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 from analyzer import FALLBACK, analyze, fetch, reason, target
 import browser_audit
 import providers
+import rank_admin
 import workspace
 
 ROOT = Path(__file__).resolve().parent
@@ -31,7 +33,7 @@ FRONTEND = ROOT / "frontend" / "out"
 
 
 def static_asset(path):
-    if path in ("/", "/workspace", "/workspace/"):
+    if path in ("/", "/workspace", "/workspace/", "/admin", "/admin/"):
         file = FRONTEND / path.strip("/") / "index.html"
     elif path.startswith("/_next/static/") and re.fullmatch(r"/[A-Za-z0-9_./~%-]+", path):
         file = FRONTEND / path.lstrip("/")
@@ -90,6 +92,7 @@ def init():
     with database() as db:
         db.execute("CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY, token TEXT, client TEXT, created INTEGER, state TEXT, payload TEXT)")
         workspace.schema(db)
+        rank_admin.schema(db)
         prune(db)
         db.execute("UPDATE audits SET state='failed',payload=? WHERE state IN ('queued','fetching','analyzing')", (json.dumps({"error": "The service restarted. Run this audit again."}),))
 
@@ -232,8 +235,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/admin/ranking":
+            return self.ranking_admin()
         if path == "/api/keyword-rank":
-            return self.reply(200, {"available": bool(os.getenv("SERPAPI_KEY", "").strip())})
+            with closing(database()) as db:
+                available = bool(rank_admin.configured_keys(db))
+            return self.reply(200, {"available": available})
         if path in ("/healthz", "/health", "/api/health"):
             payload = health()
             return self.reply(200 if payload["ok"] else 503, payload)
@@ -270,6 +277,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, dict(created=row[1], state=row[2], result=json.loads(row[3])))
         self.reply(404, {"error": "Report or page unavailable."})
 
+    def ranking_admin(self):
+        if not rank_admin.authorized(self.headers.get("Authorization", "")):
+            return self.reply(401, {"error": "Admin access requires a valid token."})
+        try:
+            if self.command != "POST":
+                with closing(database()) as db:
+                    return self.reply(200, rank_admin.snapshot(db))
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 4096 or self.headers.get_content_type() != "application/json":
+                raise rank_admin.AdminError("Send a small JSON request.")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or type(body.get("slot")) is not int or not 1 <= body["slot"] <= 3:
+                raise rank_admin.AdminError("Choose a key slot from 1 to 3.")
+            action, slot = body.get("action"), body["slot"]
+            with closing(database()) as db, db:
+                if action == "quota":
+                    item = rank_admin.configured_keys(db).get(slot)
+                    if not item:
+                        raise rank_admin.AdminError("This slot has no key.")
+                else:
+                    rank_admin.edit(db, action, slot, body.get("key"))
+                    payload = rank_admin.snapshot(db)
+            return self.reply(200, rank_admin.quota(item) if action == "quota" else payload)
+        except rank_admin.AdminError as exc:
+            return self.reply(422, {"error": str(exc)})
+        except (ValueError, sqlite3.Error):
+            return self.reply(422, {"error": "Could not apply the admin request."})
+
     def keyword_rank(self):
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -293,24 +328,24 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Enter a city or region up to 120 characters.")
         except ValueError as exc:
             return self.reply(422, {"error": str(exc)})
-        key = os.getenv("SERPAPI_KEY", "").strip()
-        if not key:
-            return self.reply(503, {"error": "Live search rankings are currently unavailable. Website audits are still available."})
         if not providers.RANK_SLOTS.acquire(blocking=False):
             return self.reply(429, {"error": "Ranking checks are busy. Try again shortly."})
         try:
             if not providers.allow_rank(self.client_address[0]):
                 return self.reply(429, {"error": "Too many ranking checks. Try again in a minute."})
             try:
-                result = providers.search_rank(host, keyword.strip(), country, device, key,
-                                               engine=engine, location=location.strip())
-            except (OSError, ValueError, AttributeError, TypeError, KeyError):
-                return self.reply(502, {"error": "The search provider could not complete this lookup. Check the city and country or try again shortly."})
+                result = providers.search_rank(host, keyword.strip(), country, device,
+                                               engine=engine, location=location.strip(),
+                                               fetch_page=lambda params: rank_admin.search_page(database, params))
+            except (OSError, ValueError, AttributeError, TypeError, KeyError, sqlite3.Error):
+                return self.reply(503, {"error": rank_admin.PUBLIC_ERROR})
             return self.reply(200, result)
         finally:
             providers.RANK_SLOTS.release()
 
     def do_POST(self):
+        if self.path == "/api/admin/ranking":
+            return self.ranking_admin()
         if self.path == "/api/keyword-rank":
             return self.keyword_rank()
         if self.path.startswith("/api/workspace/") or self.path=="/api/stripe/webhook":

@@ -56,6 +56,19 @@ Configure values in the service environment. Docker Compose can read a local ign
 | Mobile Lighthouse | `PAGESPEED_KEY` | Enable PageSpeed Insights in the Google project. The owner opts into sending the summary page URL to Google. Displays Performance, Accessibility, Best Practices and SEO scores, available LCP, CLS and blocking time, and the largest measured opportunities. |
 | Keyword ranking | `SERPAPI_KEY` | Server-side SerpApi key for [Google](https://serpapi.com/search-api) and [Brave Search](https://serpapi.com/brave-search-api). Each lookup can consume up to three search requests from the provider quota. |
 
+### Ranking admin
+
+Set `RANK_ADMIN_TOKEN` and `RANK_KEY_ENCRYPTION` in the server environment. Generate the two values separately on a trusted machine and paste the outputs into the matching Render environment variables:
+
+```sh
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+After saving and deploying, open `/admin/` and unlock with `RANK_ADMIN_TOKEN`. Use a persistent `AUDIT_DB` volume and preserve `RANK_KEY_ENCRYPTION` across deploys so stored keys and counts remain available. Keep both values out of Git and chat. The existing `SERPAPI_KEY` fills slot 1 when the panel has no replacement for it.
+
+The panel accepts up to three authorized SerpApi keys, stores panel keys encrypted, and shows attempts, failures and readiness per key. Sitefolio tries the next slot when a key returns HTTP 401, 403 or 429 and pauses the failed slot for 15 minutes. Keys on the same provider account can share a quota. **Check provider quota** reads SerpApi's [Account API](https://serpapi.com/account-api), and **Reset counts** clears Sitefolio's local totals. **Clear pause** makes a slot eligible again. Provider credit renewal is handled by SerpApi.
+
 Provider references: [PageSpeed API](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed).
 
 The [browser and technology audit plan](BROWSER_AND_TECH_AUDIT_PLAN.md) specifies the later live-resource browser phase, local Lighthouse worker, wider technology coverage, advisory confidence rules and release gates.

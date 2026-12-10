@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.sync_api import expect, sync_playwright
+from cryptography.fernet import Fernet
 from waitress import create_server
 import production
 import providers
@@ -129,6 +130,20 @@ def main():
                 expect(page.get_by_role("heading",name="Project coverage",exact=True)).to_be_visible()
                 page.get_by_text("https://example.com/work",exact=True).click()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                token = "local-admin-browser-token-" + "t" * 20
+                secret = "local-browser-key-" + "k" * 25
+                with patch.dict(os.environ, {"RANK_ADMIN_TOKEN": token, "RANK_KEY_ENCRYPTION": Fernet.generate_key().decode()}):
+                    page.goto(base + "/admin/")
+                    page.get_by_label("Admin token").fill(token)
+                    page.get_by_role("button",name="Unlock panel").click()
+                    expect(page.get_by_text("Slot 1",exact=True)).to_be_visible()
+                    page.locator("#rank-key-1").fill(secret)
+                    page.get_by_role("button",name="Save key",exact=True).first.click()
+                    expect(page.get_by_text("Ranking settings updated.")).to_be_visible()
+                    expect(page.get_by_text("0 requests · 0 failed · Ready")).to_be_visible()
+                    expect(page.locator("#rank-key-1")).to_have_value("")
+                    page.get_by_role("button",name="Lock panel").click()
+                    expect(page.get_by_label("Admin token")).to_have_value("")
                 assert not errors, errors
                 browser.close()
                 print("PASS: desktop guest audit, filter, export, account, one-step project scan, schedule and mobile multi-page report.")

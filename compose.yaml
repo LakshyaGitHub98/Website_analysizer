@@ -11,6 +11,9 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
       PAGESPEED_KEY: ${PAGESPEED_KEY:-}
+      SERPAPI_KEY: ${SERPAPI_KEY:-}
+      RANK_ADMIN_TOKEN: ${RANK_ADMIN_TOKEN:-}
+      RANK_KEY_ENCRYPTION: ${RANK_KEY_ENCRYPTION:-}
       BROWSER_JOBS_DIR: /browser_jobs
   browser:
     build:

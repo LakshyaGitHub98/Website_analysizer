@@ -73,12 +73,12 @@ def rank_target(row):
     return "", None
 
 
-def search_rank(host, keyword, country, device, key, *, engine="google", location=""):
+def search_rank(host, keyword, country, device, key=None, *, engine="google", location="", fetch_page=None):
     position = 0
     start = 0
     google = engine == "google"
     offset_param = "start" if google else "offset"
-    params = dict(engine=engine, q=keyword, api_key=key)
+    params = dict(engine=engine, q=keyword)
     if google:
         params.update(gl=country, hl="en", device=device)
     else:
@@ -90,7 +90,8 @@ def search_rank(host, keyword, country, device, key, *, engine="google", locatio
                   pagesChecked=0, resultsChecked=0, domainsChecked=0, firstResults=[], match=None)
     for page in range(1, 4):
         params[offset_param] = start
-        data = request("https://serpapi.com/search.json?" + urlencode(params), timeout=8)
+        data = (fetch_page(params) if fetch_page else
+                request("https://serpapi.com/search.json?" + urlencode(dict(params, api_key=key)), timeout=8))
         if data.get("error") or data.get("search_metadata", {}).get("status") != "Success":
             raise ValueError("The search provider did not return results.")
         rows = data.get("organic_results", [])
