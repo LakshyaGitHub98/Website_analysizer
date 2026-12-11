@@ -33,14 +33,12 @@ export function AuditReport({data,sample,stamp,rerun}:{data:Report;sample:boolea
     const url=URL.createObjectURL(new Blob([content],{type}));
     const link=document.createElement("a");link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  return <section className="band stack-lg break"><div className="bar"><div><p className="kicker">{sample?"Sample report":"Audit report"}</p><h2>{data.title||data.url}</h2><p className="muted">{data.url} · {stamp}</p></div><div className="line">{rerun&&<Button variant="outline" onClick={rerun}><RotateCw/>Run again</Button>}<Button variant="outline" onClick={()=>download(fixPlanMarkdown(data,stamp),"text/markdown","sitefolio-fix-plan.md")}><Download/>Download fix plan</Button><Button variant="outline" onClick={()=>download(JSON.stringify(data,null,2),"application/json","sitefolio-report.json")}><Download/>JSON</Button></div></div>
-  <nav aria-label="Report sections" className="report-nav">
-    {sections.map(([id,label])=><Button key={id} variant="ghost" size="sm" asChild><a href={"#"+id}>{label}</a></Button>)}
-  </nav>
-  <Card id="report-overview" className="pad stack report-overview"><div className="bar"><div><p className="kicker">Start here</p><h3>{issues.length?`${issues.length} issue${issues.length===1?"":"s"} to review`:"No issues found in scanned pages"}</h3></div><p className="muted">{data.siteSummary?.scanned??1} page{(data.siteSummary?.scanned??1)===1?"":"s"} checked{data.siteSummary?.failed?` · ${data.siteSummary.failed} unavailable`:""}</p></div>{data.siteSummary?.failed?<p>Some pages could not be checked. Review project coverage below before treating this report as complete.</p>:null}
+  return <section className="band stack-lg break audit-report"><div className="bar report-heading"><div>{sample && <p className="sample-label">Sample report</p>}<h2>{data.title||data.url}</h2><p className="muted">{data.url} · {stamp}</p></div><div className="line">{rerun&&<Button variant="outline" onClick={rerun}><RotateCw/>Run again</Button>}<details className="export"><summary>Export report</summary><div className="export-options"><Button variant="outline" onClick={()=>download(fixPlanMarkdown(data,stamp),"text/markdown","sitefolio-fix-plan.md")}><Download/>Download fix plan</Button><Button variant="outline" onClick={()=>download(JSON.stringify(data,null,2),"application/json","sitefolio-report.json")}><Download/>JSON</Button></div></details></div></div>
+
+  <Card id="report-overview" className="pad stack report-overview"><div className="bar"><div><h3>{issues.length?`${issues.length} issue${issues.length===1?"":"s"} to review`:"No issues found in scanned pages"}</h3></div><p className="muted">{data.siteSummary?.scanned??1} page{(data.siteSummary?.scanned??1)===1?"":"s"} checked{data.siteSummary?.failed?` · ${data.siteSummary.failed} unavailable`:""}</p></div>{data.siteSummary?.failed?<p>Some pages could not be checked. Review project coverage below before treating this report as complete.</p>:null}
     {!!issues.length&&<Accordion type="single" collapsible className="fix-list">
       {issues.map(issue=><AccordionItem key={issue.id} value={issue.id}>
-        <AccordionTrigger><span className="fix-heading"><small>{issue.priority} priority</small><strong>{issue.name}</strong><span>{issue.pages.length} {issue.pages.length===1?"page":"pages"}</span></span></AccordionTrigger>
+        <AccordionTrigger><span className="fix-heading" data-priority={issue.priority}><small>{issue.priority} priority</small><strong>{issue.name}</strong><span>{issue.pages.length} {issue.pages.length===1?"page":"pages"}</span></span></AccordionTrigger>
         <AccordionContent><p className="fix-action">{issue.fix}</p>
           <ul className="fix-evidence">{issue.pages.map(url=>{
             const page=data.pages?.find(item=>item.url===url && "checks" in item);
@@ -51,20 +49,30 @@ export function AuditReport({data,sample,stamp,rerun}:{data:Report;sample:boolea
       </AccordionItem>)}
     </Accordion>}
   </Card>
+  <nav aria-label="Report sections" className="report-nav">
+    {sections.map(([id,label])=><Button key={id} variant="ghost" size="sm" asChild><a href={"#"+id}>{label}</a></Button>)}
+  </nav>
+  <label className="report-jump">Jump to section
+    <NativeSelect defaultValue="" onChange={event => {
+      location.hash = event.target.value;
+      event.target.value = "";
+    }}>
+      <NativeSelectOption value="" disabled>Select section</NativeSelectOption>
+      {sections.map(([id, label]) => <NativeSelectOption key={id} value={id}>{label}</NativeSelectOption>)}
+    </NativeSelect>
+  </label>
   <div className="metrics">
     {categories.map(name=>{
       const items=siteChecks.filter(check=>check.group===name);
-      return <Card key={name} className="metric-card">
-        <Button asChild variant="ghost" className="metric-link">
-          <a href="#report-checks" onClick={()=>{setCategory(name);setQuery("");setFilter("All checks");}} aria-current={category===name?"true":undefined}>
-            <span>{name}</span><strong>{items.filter(check=>check.passed).length}<span className="metric-total">/{items.length}</span></strong>
-            <small>Checks passed {data.pages?"across pages":""}</small>
-          </a>
-        </Button>
-      </Card>;
+      const passed = items.filter(check => check.passed).length;
+      return <a key={name} href="#report-checks" aria-label={name + ", " + passed + " of " + items.length + " checks passed"}
+        aria-current={category === name ? "true" : undefined}
+        onClick={() => {setCategory(name); setQuery(""); setFilter("All checks");}}>
+        {name} <strong>{passed}/{items.length}</strong>
+      </a>;
     })}
   </div>
-  <div id="report-checks" className="bar report-checks"><div><h3>{data.pages?"Primary page checks":"Page checks"}</h3>{data.pages&&<small className="muted">{data.url}</small>}</div><div className="line"><Label htmlFor="filter">Show</Label><NativeSelect id="filter" value={filter} onChange={e=>setFilter(e.target.value)}>{["Needs attention","Passed","All checks"].map(s=><NativeSelectOption key={s}>{s}</NativeSelectOption>)}</NativeSelect><Label htmlFor="category">Category</Label><NativeSelect id="category" value={category} onChange={e=>setCategory(e.target.value)}>{["All categories",...categories].map(s=><NativeSelectOption key={s}>{s}</NativeSelectOption>)}</NativeSelect><div className="relative"><Search aria-hidden="true" className="search-icon"/><Input aria-label="Search checks" placeholder="Search checks" value={query} onChange={e=>setQuery(e.target.value)} className="pl-9"/></div></div></div>
+  <div id="report-checks" className="bar report-checks"><div><h3>{data.pages?"Primary page checks":"Page checks"}</h3>{data.pages&&<small className="muted">{data.url}</small>}</div><div className="line check-filters"><Label htmlFor="filter">Show</Label><NativeSelect id="filter" value={filter} onChange={e=>setFilter(e.target.value)}>{["Needs attention","Passed","All checks"].map(s=><NativeSelectOption key={s}>{s}</NativeSelectOption>)}</NativeSelect><Label htmlFor="category">Category</Label><NativeSelect id="category" value={category} onChange={e=>setCategory(e.target.value)}>{["All categories",...categories].map(s=><NativeSelectOption key={s}>{s}</NativeSelectOption>)}</NativeSelect><div className="relative"><Search aria-hidden="true" className="search-icon"/><Input aria-label="Search checks" placeholder="Search checks" value={query} onChange={e=>setQuery(e.target.value)} className="pl-9"/></div></div></div>
   {checks.length?<Accordion type="multiple" defaultValue={[checks[0].id]}>{checks.map(c=><AccordionItem value={c.id} key={c.id}><AccordionTrigger><span><Badge variant="secondary">{c.passed?"Passed":c.priority}</Badge> {c.group} · {c.name}</span></AccordionTrigger><AccordionContent><Evidence check={c}/></AccordionContent></AccordionItem>)}</Accordion>:<div className="bar empty-checks"><p>No checks match this view.</p><Button size="sm" variant="outline" onClick={()=>{setFilter("All checks");setCategory("All categories");setQuery("");}}>Show all checks</Button></div>}
   {data.pages&&<div id="report-coverage"><h3>Project coverage{data.partial?" · partial results":""}</h3><Accordion type="multiple">{data.pages.map((p,i)=><AccordionItem value={String(i)} key={i}><AccordionTrigger>{p.url}</AccordionTrigger><AccordionContent>{"error" in p?p.error:p.checks.map(c=><div className="py-2" key={c.id}><strong>{c.name} · {c.passed?"Passed":c.priority}</strong><Evidence check={c}/></div>)}</AccordionContent></AccordionItem>)}</Accordion></div>}
   {data.browser&&<div id="report-browser" className="stack"><div><h3>Playwright mobile snapshot · {data.browser.status}</h3><p className="muted">{data.browser.scope||data.browser.reason} · 390 px viewport</p></div>{data.browser.blockedRequests? <p>External requests blocked: {data.browser.blockedRequests}. This snapshot may miss content loaded by external scripts. Do not treat passed checks as a full browser audit.</p>:null}{data.browser.checks?.map(check=><Card className="pad stack gap-1" key={check.id}><div className="line"><Badge variant="secondary">{check.passed?"Passed":"Review"}</Badge><strong>{check.name}</strong></div><p>{check.evidence}</p>{!check.passed&&<p><strong>Next action</strong> · {check.fix}</p>}</Card>)}{!!data.browser.errors?.length&&<Accordion type="single" collapsible><AccordionItem value="errors"><AccordionTrigger>Browser errors ({data.browser.errors.length})</AccordionTrigger><AccordionContent><p className="muted">Errors may be caused by blocked external resources in this snapshot.</p>{data.browser.errors.map((error,index)=><code key={index}>{error}</code>)}</AccordionContent></AccordionItem></Accordion>}</div>}

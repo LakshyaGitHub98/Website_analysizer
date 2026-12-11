@@ -1,11 +1,11 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {ArrowRight, ArrowUpRight, History, LoaderCircle} from "lucide-react";
-import {Accordion, AccordionItem, AccordionTrigger, AccordionContent} from "@/components/ui/accordion";
+import {ArrowRight, ArrowUpRight, LoaderCircle} from "lucide-react";
+
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
-import {Card} from "@/components/ui/card";
+
 import {AuditReport} from "@/components/report";
 import {RankLookup} from "@/components/rank-lookup";
 import {api,date,message,sample,type GuestRun,type Report} from "@/lib/sitefolio";
@@ -67,9 +67,10 @@ export default function Analyzer(){
     setStatus("Viewing sample report.");
   }
 
-  return <><section className="audit-desk" aria-labelledby="hero-title">
+  return <><section className={view ? "audit-desk has-report" : "audit-desk"} aria-labelledby="hero-title">
     <div className="desk-form">
-      <h1 id="hero-title">Audit a website<span>.</span></h1>
+      <h1 id="hero-title">Audit a website</h1>
+      {!view && <p className="desk-description">Find the issues affecting your page, with evidence and a clear next step.</p>}
       <form onSubmit={e=>{e.preventDefault();void run(url.trim());}}>
         <Label htmlFor="url">Website address</Label>
         <div className="address-line">
@@ -80,18 +81,20 @@ export default function Analyzer(){
       <small className={failed?"text-destructive":"muted"} role={failed?"alert":"status"}>{status}</small>
       <RankLookup url={url}/>
     </div>
-    <aside className="desk-guide">
-      <h2>What gets checked</h2>
-      <Accordion type="single" collapsible defaultValue="SEO">
-        {scope.map(([name,description])=><AccordionItem key={name} value={name}>
-          <AccordionTrigger>{name}</AccordionTrigger>
-          <AccordionContent>{description}</AccordionContent>
-        </AccordionItem>)}
-      </Accordion>
+    <div className="desk-guide">
       <Button variant="link" disabled={busy} onClick={showSample}>Explore sample report <ArrowUpRight/></Button>
-    </aside>
+      <details className="scope-details">
+        <summary>What gets checked</summary>
+        <dl>{scope.map(([name, description]) => <div key={name}><dt>{name}</dt><dd>{description}</dd></div>)}</dl>
+      </details>
+    </div>
   </section>
   <div ref={panel} tabIndex={-1} className="outline-none">{view&&<AuditReport key={view.stamp+view.data.url} data={view.data} stamp={view.stamp} sample={!!view.demo} rerun={view.guest?()=>{setUrl(view.data.url);void run(view.data.url);}:undefined}/>}</div>
-  <section className="band stack history"><h2>Recent audits</h2>
-  {recent.length?recent.map(row=><Button key={row.id} disabled={busy} variant="outline" className="history-row break" onClick={()=>void run(row)}><span>{row.url}</span><small>{date(row.created)}</small><ArrowUpRight aria-hidden="true"/></Button>):<Card className="history-empty"><History aria-hidden="true"/><p>Your first audit will appear here. Guest reports stay available for seven days.</p></Card>}</section></>;
+  {recent.length > 0 && <section className="band stack history">
+    <h2>Recent audits</h2>
+    <p className="muted">Guest reports stay in this browser for seven days.</p>
+    {recent.map(row => <Button key={row.id} disabled={busy} variant="ghost" className="history-row" onClick={() => void run(row)}>
+      <span>{row.url}</span><small>{date(row.created)}</small><ArrowUpRight aria-hidden="true"/>
+    </Button>)}
+  </section>}</>;
 }
